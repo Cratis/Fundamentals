@@ -33,7 +33,7 @@ public static class MonadTypes
     /// Gets the types of the cases of a closed monad, in case index order.
     /// </summary>
     /// <param name="closedMonadType">The closed monad type.</param>
-    /// <returns>The case types, including <see cref="OneOf.Types.None"/> for synthetic empty cases.</returns>
+    /// <returns>The case types, including <see cref="Unit"/> for synthetic empty cases.</returns>
     /// <exception cref="ArgumentException"><paramref name="closedMonadType"/> is not a closed monad type.</exception>
     public static IReadOnlyList<Type> GetCaseTypes(Type closedMonadType)
     {
@@ -43,7 +43,29 @@ public static class MonadTypes
             throw new ArgumentException("The type must be a supported closed monad type.", nameof(closedMonadType));
         }
 
-        return Array.AsReadOnly(closedMonadType.BaseType!.GetGenericArguments());
+        if (closedMonadType == typeof(Catch))
+        {
+            return Array.AsReadOnly<Type>([typeof(Unit), typeof(Exception)]);
+        }
+
+        var arguments = closedMonadType.GetGenericArguments();
+        var definition = closedMonadType.GetGenericTypeDefinition();
+        if (definition == typeof(Result<>))
+        {
+            return Array.AsReadOnly<Type>([typeof(Unit), arguments[0]]);
+        }
+
+        if (definition == typeof(Result<,>))
+        {
+            return Array.AsReadOnly(arguments);
+        }
+
+        if (definition == typeof(Option<>))
+        {
+            return Array.AsReadOnly<Type>([arguments[0], typeof(Unit)]);
+        }
+
+        return Array.AsReadOnly<Type>([.. arguments, typeof(Exception)]);
     }
 
     /// <summary>

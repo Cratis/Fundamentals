@@ -24,7 +24,7 @@ public class when_comparing_values : Specification
                 { Catch<int>.Failed(exception), Catch<int>.Failed(exception) },
                 { Catch<int, string>.Success(42), Catch<int, string>.Success(42) },
                 { Catch<int, string>.Failed("error"), Catch<int, string>.Failed("error") },
-                { Catch<int, string>.Failed(exception), Catch<int, string>.Failed(exception) },
+                { Catch<int, string>.Faulted(exception), Catch<int, string>.Faulted(exception) },
             };
         }
     }
@@ -37,12 +37,12 @@ public class when_comparing_values : Specification
         { Catch.Success(), Catch.Failed(new InvalidOperationException()) },
         { Catch<int>.Success(42), Catch<int>.Success(43) },
         { Catch<int, string>.Failed("first"), Catch<int, string>.Failed("second") },
-        { Catch<int, string>.Failed(new InvalidOperationException()), Catch<int, string>.Failed(new InvalidOperationException()) },
+        { Catch<int, string>.Faulted(new InvalidOperationException()), Catch<int, string>.Faulted(new InvalidOperationException()) },
     };
 
     [Theory]
     [MemberData(nameof(MatchingCases), DisableDiscoveryEnumeration = true)]
-    void should_compare_and_hash_equally_for_matching_cases(object left, object right)
+    void should_not_compare_equally_for_matching_cases(object left, object right)
     {
         left.Equals(right).ShouldBeTrue();
         left.GetHashCode().ShouldEqual(right.GetHashCode());

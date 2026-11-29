@@ -11,7 +11,7 @@ public class when_formatting_values : Specification
         {
             var exception = new InvalidOperationException("failure");
             var exceptionText = $"System.Exception: {exception}";
-            const string NoneText = "OneOf.Types.None: OneOf.Types.None";
+            const string NoneText = "Cratis.Monads.Unit: Cratis.Monads.Unit";
             return new()
             {
                 { Result<string>.Success(), NoneText },
@@ -26,7 +26,7 @@ public class when_formatting_values : Specification
                 { Catch<int>.Failed(exception), exceptionText },
                 { Catch<int, string>.Success(42), "System.Int32: 42" },
                 { Catch<int, string>.Failed("error"), "System.String: error" },
-                { Catch<int, string>.Failed(exception), exceptionText },
+                { Catch<int, string>.Faulted(exception), exceptionText },
             };
         }
     }
