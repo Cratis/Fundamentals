@@ -12,6 +12,7 @@ public class when_not_error : Specification
 
     void Because() => result = Result<TheErrorType>.Success();
 
+    [Fact] void should_match_the_convenience_factory() => result.ShouldEqual(Result.Success<TheErrorType>());
     [Fact] void should_be_success() => result.IsSuccess.ShouldBeTrue();
     [Fact] void should_not_have_error() => result.TryGetError(out _).ShouldBeFalse();
     [Fact] void should_have_the_value() => result.Match<object>(_ => _, error => error).ShouldEqual(default(None));

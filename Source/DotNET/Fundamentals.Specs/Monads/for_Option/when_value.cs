@@ -13,6 +13,6 @@ public class when_value : Specification
     void Because() => result = value;
 
     [Fact] void should_have_value() => result.HasValue.ShouldBeTrue();
-    [Fact] void should_have_result() => result.TryGetValue(out _).ShouldBeTrue();
+    [Fact] void should_get_the_value() => (result.TryGetValue(out var actual), actual).ShouldEqual((true, value));
     [Fact] void should_have_the_value() => result.Match<object>(value => value, none => none).ShouldEqual(value);
 }

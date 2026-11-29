@@ -11,7 +11,7 @@ namespace Cratis.Monads;
 /// <summary>
 /// Represents the result of trying an execution that potentially produce an <see cref="Exception"/>.
 /// </summary>
-public class Catch : OneOfBase<None, Exception>
+public class Catch : OneOfBase<None, Exception>, IMonadValue
 {
     Catch(OneOf<None, Exception> input)
         : base(input)
@@ -22,6 +22,13 @@ public class Catch : OneOfBase<None, Exception>
     /// Gets a value indicating whether the execution was successful.
     /// </summary>
     public bool IsSuccess => IsT0;
+
+    /// <inheritdoc/>
+    [SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "IMonadValue is infrastructure-only and deliberately explicit. The type becomes sealed in Fundamentals 8 (Cratis/Fundamentals#1294).")]
+    int IMonadValue.CaseIndex => Index;
+
+    /// <inheritdoc/>
+    object? IMonadValue.Value => Value;
 
     public static implicit operator Catch(Exception error) => Failed(error);
     public static explicit operator Exception(Catch obj) => obj.AsT1;
@@ -81,6 +88,39 @@ public class Catch : OneOfBase<None, Exception>
     /// <param name="value">The value.</param>
     /// <returns>The created <see cref="Result{T, TErrorType}"/>.</returns>
     public static Catch<TResult, TError> Success<TResult, TError>(TResult value) => Catch<TResult, TError>.Success(value);
+
+    /// <summary>
+    /// Creates a catch with the exception case active.
+    /// </summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>The created catch.</returns>
+    public static Catch Faulted(Exception exception) => Failed(exception);
+
+    /// <summary>
+    /// Creates a catch with the exception case active.
+    /// </summary>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="exception">The exception.</param>
+    /// <returns>The created catch.</returns>
+    public static Catch<TResult> Faulted<TResult>(Exception exception) => Catch<TResult>.Faulted(exception);
+
+    /// <summary>
+    /// Creates a catch with the exception case active.
+    /// </summary>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TError">The type of the typed error.</typeparam>
+    /// <param name="exception">The exception.</param>
+    /// <returns>The created catch.</returns>
+    public static Catch<TResult, TError> Faulted<TResult, TError>(Exception exception) => Catch<TResult, TError>.Faulted(exception);
+
+    /// <summary>
+    /// Gets the exception from the active case.
+    /// </summary>
+    /// <returns>The exception.</returns>
+    /// <exception cref="InvalidOperationException">The active case does not contain an exception.</exception>
+    [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Reading an inactive arm throws InvalidOperationException, so this is a method rather than a property.")]
+    public Exception GetException() =>
+        IsT1 ? AsT1 : throw new InvalidOperationException("The active case does not contain an exception.");
 
     /// <summary>
     /// Try to get the error.

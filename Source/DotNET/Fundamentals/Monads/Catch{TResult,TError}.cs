@@ -12,7 +12,7 @@ namespace Cratis.Monads;
 /// </summary>
 /// <typeparam name="TResult">The result type.</typeparam>
 /// <typeparam name="TError">The error type.</typeparam>
-public class Catch<TResult, TError> : OneOfBase<TResult, TError, Exception>
+public class Catch<TResult, TError> : OneOfBase<TResult, TError, Exception>, IMonadValue
 {
     Catch(OneOf<TResult, TError, Exception> input)
         : base(input)
@@ -23,6 +23,13 @@ public class Catch<TResult, TError> : OneOfBase<TResult, TError, Exception>
     /// Gets a value indicating whether the execution was successful, meaning it has a result.
     /// </summary>
     public bool IsSuccess => IsT0;
+
+    /// <inheritdoc/>
+    [SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "IMonadValue is infrastructure-only and deliberately explicit. The type becomes sealed in Fundamentals 8 (Cratis/Fundamentals#1294).")]
+    int IMonadValue.CaseIndex => Index;
+
+    /// <inheritdoc/>
+    object? IMonadValue.Value => Value;
 
     public static implicit operator Catch<TResult, TError>(TResult value) => Success(value);
     public static implicit operator Catch<TResult, TError>(Exception error) => Failed(error);
@@ -52,6 +59,40 @@ public class Catch<TResult, TError> : OneOfBase<TResult, TError, Exception>
     /// <param name="value">The value.</param>
     /// <returns>The created <see cref="Result{T, TErrorType}"/>.</returns>
     public static Catch<TResult, TError> Success(TResult value) => new(OneOf<TResult, TError, Exception>.FromT0(value));
+
+    /// <summary>
+    /// Creates a catch with the exception case active.
+    /// </summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>The created catch.</returns>
+    public static Catch<TResult, TError> Faulted(Exception exception) => Failed(exception);
+
+    /// <summary>
+    /// Gets the result from the active case.
+    /// </summary>
+    /// <returns>The result.</returns>
+    /// <exception cref="InvalidOperationException">The active case does not contain a result.</exception>
+    [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Reading an inactive arm throws InvalidOperationException, so this is a method rather than a property.")]
+    public TResult GetResult() =>
+        IsT0 ? AsT0 : throw new InvalidOperationException("The active case does not contain a result.");
+
+    /// <summary>
+    /// Gets the error from the active case.
+    /// </summary>
+    /// <returns>The error.</returns>
+    /// <exception cref="InvalidOperationException">The active case does not contain an error.</exception>
+    [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Reading an inactive arm throws InvalidOperationException, so this is a method rather than a property.")]
+    public TError GetError() =>
+        IsT1 ? AsT1 : throw new InvalidOperationException("The active case does not contain an error.");
+
+    /// <summary>
+    /// Gets the exception from the active case.
+    /// </summary>
+    /// <returns>The exception.</returns>
+    /// <exception cref="InvalidOperationException">The active case does not contain an exception.</exception>
+    [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Reading an inactive arm throws InvalidOperationException, so this is a method rather than a property.")]
+    public Exception GetException() =>
+        IsT2 ? AsT2 : throw new InvalidOperationException("The active case does not contain an exception.");
 
     /// <summary>
     /// Try to get the result <typeparamref name="TResult"/>.
@@ -84,4 +125,18 @@ public class Catch<TResult, TError> : OneOfBase<TResult, TError, Exception>
             ExceptionDispatchInfo.Capture(error).Throw();
         }
     }
+
+    /// <summary>
+    /// Creates a monad from a validated case index and payload.
+    /// </summary>
+    /// <param name="caseIndex">The zero-based case index.</param>
+    /// <param name="value">The payload of the case.</param>
+    /// <returns>The monad with the specified case active.</returns>
+    internal static Catch<TResult, TError> CreateCase(int caseIndex, object? value) =>
+        caseIndex switch
+        {
+            0 => Success((TResult)value!),
+            1 => Failed((TError)value!),
+            _ => Faulted((Exception)value!),
+        };
 }

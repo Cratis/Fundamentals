@@ -11,7 +11,7 @@ namespace Cratis.Monads;
 /// </summary>
 /// <typeparam name="TResult">The result type.</typeparam>
 /// <typeparam name="TError">The error type.</typeparam>
-public class Result<TResult, TError> : OneOfBase<TResult, TError>
+public class Result<TResult, TError> : OneOfBase<TResult, TError>, IMonadValue
 {
     /// <summary>
     /// Initializes an instance of the <see cref="Result{TResult, TError}"/> class.
@@ -26,6 +26,13 @@ public class Result<TResult, TError> : OneOfBase<TResult, TError>
     /// Gets a value indicating whether the execution was successful, meaning it has a result.
     /// </summary>
     public bool IsSuccess => IsT0;
+
+    /// <inheritdoc/>
+    [SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "IMonadValue is infrastructure-only and deliberately explicit. The type becomes sealed in Fundamentals 8 (Cratis/Fundamentals#1294).")]
+    int IMonadValue.CaseIndex => Index;
+
+    /// <inheritdoc/>
+    object? IMonadValue.Value => Value;
 
     public static implicit operator Result<TResult, TError>(TResult value) => Success(value);
     public static implicit operator Result<TResult, TError>(TError error) => Failed(error);
@@ -48,6 +55,24 @@ public class Result<TResult, TError> : OneOfBase<TResult, TError>
     public static Result<TResult, TError> Success(TResult value) => new(OneOf<TResult, TError>.FromT0(value));
 
     /// <summary>
+    /// Gets the result from the active case.
+    /// </summary>
+    /// <returns>The result.</returns>
+    /// <exception cref="InvalidOperationException">The active case does not contain a result.</exception>
+    [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Reading an inactive arm throws InvalidOperationException, so this is a method rather than a property.")]
+    public TResult GetResult() =>
+        IsT0 ? AsT0 : throw new InvalidOperationException("The active case does not contain a result.");
+
+    /// <summary>
+    /// Gets the error from the active case.
+    /// </summary>
+    /// <returns>The error.</returns>
+    /// <exception cref="InvalidOperationException">The active case does not contain an error.</exception>
+    [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Reading an inactive arm throws InvalidOperationException, so this is a method rather than a property.")]
+    public TError GetError() =>
+        IsT1 ? AsT1 : throw new InvalidOperationException("The active case does not contain an error.");
+
+    /// <summary>
     /// Try to get the result <typeparamref name="TResult"/>.
     /// </summary>
     /// <param name="result">The result.</param>
@@ -60,4 +85,13 @@ public class Result<TResult, TError> : OneOfBase<TResult, TError>
     /// <param name="error">The optional error.</param>
     /// <returns>A boolean indicating whether the error was present.</returns>
     public bool TryGetError([NotNullWhen(true)] out TError error) => TryPickT1(out error, out _);
+
+    /// <summary>
+    /// Creates a monad from a validated case index and payload.
+    /// </summary>
+    /// <param name="caseIndex">The zero-based case index.</param>
+    /// <param name="value">The payload of the case.</param>
+    /// <returns>The monad with the specified case active.</returns>
+    internal static Result<TResult, TError> CreateCase(int caseIndex, object? value) =>
+        caseIndex == 0 ? Success((TResult)value!) : Failed((TError)value!);
 }

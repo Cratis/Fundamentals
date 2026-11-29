@@ -14,5 +14,7 @@ public class when_error_type : Specification
 
     [Fact] void should_not_be_success() => result.IsSuccess.ShouldBeFalse();
     [Fact] void should_not_have_result() => result.TryGetResult(out _).ShouldBeFalse();
+    [Fact] void should_get_the_error() => (result.TryGetError(out var actual), actual).ShouldEqual((true, errorType));
+    [Fact] void should_not_get_an_exception() => result.TryGetException(out _).ShouldBeFalse();
     [Fact] void should_have_the_error_type() => result.Match<object>(_ => _, errorType => errorType, error => error).ShouldEqual(errorType);
 }
