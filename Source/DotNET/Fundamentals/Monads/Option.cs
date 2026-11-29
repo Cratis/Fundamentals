@@ -12,12 +12,19 @@ namespace Cratis.Monads;
 /// </summary>
 /// <typeparam name="TValue">The type of the value.</typeparam>
 [GenerateOneOf]
-public partial class Option<TValue> : OneOfBase<TValue, None>
+public partial class Option<TValue> : OneOfBase<TValue, None>, IMonadValue
 {
     /// <summary>
     /// Gets whether value is present.
     /// </summary>
     public bool HasValue => IsT0;
+
+    /// <inheritdoc/>
+    [SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "IMonadValue is infrastructure-only and deliberately explicit. The type becomes sealed in Fundamentals 8 (Cratis/Fundamentals#1294).")]
+    int IMonadValue.CaseIndex => Index;
+
+    /// <inheritdoc/>
+    object? IMonadValue.Value => Value;
 
     /// <summary>
     /// Creates a none <see cref="Option{T}"/>.
@@ -26,9 +33,35 @@ public partial class Option<TValue> : OneOfBase<TValue, None>
     public static Option<TValue> None() => default(None);
 
     /// <summary>
+    /// Creates an option with the value case active.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The created option.</returns>
+    public static Option<TValue> Some(TValue value) => new(OneOf<TValue, None>.FromT0(value));
+
+    /// <summary>
+    /// Gets the value from the active case.
+    /// </summary>
+    /// <returns>The value.</returns>
+    /// <exception cref="InvalidOperationException">The active case does not contain a value.</exception>
+    [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Reading an inactive arm throws InvalidOperationException, so this is a method rather than a property.")]
+    [SuppressMessage("Naming", "CA1721:Property names should not match get methods", Justification = "Value is inherited from OneOfBase and is removed in Fundamentals 8 (Cratis/Fundamentals#1294).")]
+    public TValue GetValue() =>
+        IsT0 ? AsT0 : throw new InvalidOperationException("The active case does not contain a value.");
+
+    /// <summary>
     /// Try to get the value.
     /// </summary>
     /// <param name="value">The value.</param>
     /// /// /// /// <returns>A boolean indicating whether the value is present.</returns>
     public bool TryGetValue([NotNullWhen(true)] out TValue value) => TryPickT0(out value, out _);
+
+    /// <summary>
+    /// Creates a monad from a validated case index and payload.
+    /// </summary>
+    /// <param name="caseIndex">The zero-based case index.</param>
+    /// <param name="value">The payload of the case.</param>
+    /// <returns>The monad with the specified case active.</returns>
+    internal static Option<TValue> CreateCase(int caseIndex, object? value) =>
+        caseIndex == 0 ? Some((TValue)value!) : None();
 }
