@@ -32,69 +32,7 @@ public class ConceptAsJsonConverter<T> : JsonConverter<T>
                 break;
 
             case JsonTokenType.Number:
-                if (conceptValueType == typeof(byte))
-                {
-                    value = reader.GetByte();
-                }
-                else if (conceptValueType == typeof(sbyte))
-                {
-                    value = reader.GetSByte();
-                }
-                else if (conceptValueType == typeof(short))
-                {
-                    value = reader.GetInt16();
-                }
-                else if (conceptValueType == typeof(ushort))
-                {
-                    value = reader.GetUInt16();
-                }
-                else if (conceptValueType == typeof(int))
-                {
-                    value = reader.GetInt32();
-                }
-                else if (conceptValueType == typeof(uint))
-                {
-                    value = reader.GetUInt32();
-                }
-                else if (conceptValueType == typeof(long))
-                {
-                    value = reader.GetInt64();
-                }
-                else if (conceptValueType == typeof(ulong))
-                {
-                    value = reader.GetUInt64();
-                }
-                else if (conceptValueType == typeof(float))
-                {
-                    value = (float)reader.GetDouble();
-                }
-                else if (conceptValueType == typeof(double))
-                {
-                    value = reader.GetDouble();
-                }
-                else if (conceptValueType == typeof(decimal))
-                {
-                    value = reader.GetDecimal();
-                }
-                else if (conceptValueType == typeof(bool))
-                {
-                    value = reader.GetBoolean();
-                }
-                else if (conceptValueType == typeof(Guid))
-                {
-                    value = reader.GetGuid();
-                }
-                else if (conceptValueType.IsEnum)
-                {
-                    value = EnumJson.ReadEnum(ref reader, conceptValueType);
-                }
-                else
-                {
-                    // A recognized underlying value type that falls through every branch above would otherwise
-                    // leave value null and the concept would silently deserialize to null further down - real
-                    // data quietly dropped rather than a build-time or run-time signal pointing at the cause.
-                    throw new UnsupportedConceptValueType(conceptValueType);
-                }
+                value = ReadNumber(ref reader, conceptValueType);
                 break;
 
             case JsonTokenType.StartObject:
@@ -199,5 +137,80 @@ public class ConceptAsJsonConverter<T> : JsonConverter<T>
             var rawValue = JsonSerializer.Serialize(actualValue, conceptValueType, options);
             writer.WriteRawValue(rawValue);
         }
+    }
+
+    static object ReadNumber(ref Utf8JsonReader reader, Type conceptValueType)
+    {
+        if (conceptValueType == typeof(byte))
+        {
+            return reader.GetByte();
+        }
+
+        if (conceptValueType == typeof(sbyte))
+        {
+            return reader.GetSByte();
+        }
+
+        if (conceptValueType == typeof(short))
+        {
+            return reader.GetInt16();
+        }
+
+        if (conceptValueType == typeof(ushort))
+        {
+            return reader.GetUInt16();
+        }
+
+        if (conceptValueType == typeof(int))
+        {
+            return reader.GetInt32();
+        }
+
+        if (conceptValueType == typeof(uint))
+        {
+            return reader.GetUInt32();
+        }
+
+        if (conceptValueType == typeof(long))
+        {
+            return reader.GetInt64();
+        }
+
+        if (conceptValueType == typeof(ulong))
+        {
+            return reader.GetUInt64();
+        }
+
+        if (conceptValueType == typeof(float))
+        {
+            return (float)reader.GetDouble();
+        }
+
+        if (conceptValueType == typeof(double))
+        {
+            return reader.GetDouble();
+        }
+
+        if (conceptValueType == typeof(decimal))
+        {
+            return reader.GetDecimal();
+        }
+
+        if (conceptValueType == typeof(bool))
+        {
+            return reader.GetBoolean();
+        }
+
+        if (conceptValueType == typeof(Guid))
+        {
+            return reader.GetGuid();
+        }
+
+        if (conceptValueType.IsEnum)
+        {
+            return EnumJson.ReadEnum(ref reader, conceptValueType);
+        }
+
+        throw new UnsupportedConceptValueType(conceptValueType);
     }
 }

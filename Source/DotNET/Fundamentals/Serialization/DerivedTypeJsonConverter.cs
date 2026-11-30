@@ -42,9 +42,7 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
     {
         var document = JsonDocument.ParseValue(ref reader);
 
-        if (document.RootElement.TryGetProperty(DerivedTypeIdProperty, out var value) ||
-            (options.DictionaryKeyPolicy?.ConvertName(DerivedTypeIdProperty) is { } legacyName &&
-             document.RootElement.TryGetProperty(legacyName, out value)))
+        if (TryGetDiscriminator(document.RootElement, options, out var value))
         {
             var derivedTypeId = (DerivedTypeId)value.GetString()!;
             var derivedType = _derivedTypes.GetDerivedTypeFor(typeToConvert, derivedTypeId);
@@ -98,16 +96,27 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
                 writer.WriteStartObject();
                 foreach (var property in properties)
                 {
-                    var name = property.Key == DerivedTypeIdProperty
-                        ? DerivedTypeIdProperty
-                        : options?.DictionaryKeyPolicy?.ConvertName(property.Key) ?? property.Key;
-                    writer.WritePropertyName(name);
+                    writer.WritePropertyName(GetWritePropertyName(property.Key, options));
                     JsonSerializer.Serialize(writer, property.Value.Value, property.Value.SerializationType, options);
                 }
                 writer.WriteEndObject();
                 break;
         }
     }
+
+    static bool TryGetDiscriminator(JsonElement element, JsonSerializerOptions options, out JsonElement value)
+    {
+        if (element.TryGetProperty(DerivedTypeIdProperty, out value))
+        {
+            return true;
+        }
+
+        var legacyName = options.DictionaryKeyPolicy?.ConvertName(DerivedTypeIdProperty);
+        return legacyName is not null && element.TryGetProperty(legacyName, out value);
+    }
+
+    static string GetWritePropertyName(string name, JsonSerializerOptions? options) =>
+        name == DerivedTypeIdProperty ? name : options?.DictionaryKeyPolicy?.ConvertName(name) ?? name;
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Derived type JSON serialization accesses well-known type properties that are preserved.")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type JSON serialization uses types registered at startup that are preserved.")]
@@ -154,7 +163,12 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
         }
 
         var jsonProperty = typeInfo.Properties.FirstOrDefault(_ => _.AttributeProvider is PropertyInfo info && info.Name == property.Name && info.DeclaringType == property.DeclaringType);
-        if (jsonProperty?.Get is null || (jsonProperty.Set is null && IgnoredAsReadOnly(property, ignoreAttribute, options)))
+        if (jsonProperty?.Get is null)
+        {
+            return null;
+        }
+
+        if (jsonProperty.Set is null && IgnoredAsReadOnly(property, ignoreAttribute, options))
         {
             return null;
         }
