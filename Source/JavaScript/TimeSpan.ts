@@ -6,6 +6,27 @@ import { typeKey } from './typeKey';
 import { field } from './fieldDecorator';
 
 const timeSpanRegex = /^(-)?(?:(\d+)\.)?(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d{1,7}))?$/;
+const ticksPerDay = 864000000000n;
+const ticksPerHour = 36000000000n;
+const ticksPerMinute = 600000000n;
+const ticksPerSecond = 10000000n;
+const parsedTicks = new WeakMap<TimeSpan, bigint>();
+
+const exactParts = (absTicks: bigint) => ({
+    days: Number(absTicks / ticksPerDay),
+    hours: Number((absTicks / ticksPerHour) % 24n),
+    minutes: Number((absTicks / ticksPerMinute) % 60n),
+    seconds: Number((absTicks / ticksPerSecond) % 60n),
+    fractionalTicks: Number(absTicks % ticksPerSecond)
+});
+
+const numericParts = (absTicks: number) => ({
+    days: Math.floor(absTicks / Number(ticksPerDay)),
+    hours: Math.floor((absTicks / Number(ticksPerHour)) % 24),
+    minutes: Math.floor((absTicks / Number(ticksPerMinute)) % 60),
+    seconds: Math.floor((absTicks / Number(ticksPerSecond)) % 60),
+    fractionalTicks: absTicks % Number(ticksPerSecond)
+});
 
 /**
  * Represents a time interval.
@@ -97,43 +118,34 @@ export class TimeSpan {
 
         const fractionalSeconds = match[6] ? match[6].padEnd(7, '0') : '0000000';
 
-        const ticksPerDay = 864000000000;
-        const ticksPerHour = 36000000000;
-        const ticksPerMinute = 600000000;
-        const ticksPerSecond = 10000000;
+        const absTicks = BigInt(days) * ticksPerDay + BigInt(hours) * ticksPerHour +
+            BigInt(minutes) * ticksPerMinute + BigInt(seconds) * ticksPerSecond + BigInt(fractionalSeconds);
 
         // TimeSpan.MaxValue is 10675199.02:48:05.4775807 and MinValue one tick further on the negative side.
-        const remainderTicks =
-            hours * ticksPerHour + minutes * ticksPerMinute + seconds * ticksPerSecond + parseInt(fractionalSeconds, 10);
-        if (days === maxDays && remainderTicks > (isNegative ? 100854775808 : 100854775807)) {
+        if (absTicks > (isNegative ? 9223372036854775808n : 9223372036854775807n)) {
             throw new Error(`Invalid TimeSpan: '${value}' is outside the range a TimeSpan can hold`);
         }
 
-        const ticks =
-            days * ticksPerDay +
-            hours * ticksPerHour +
-            minutes * ticksPerMinute +
-            seconds * ticksPerSecond +
-            parseInt(fractionalSeconds, 10);
-
-        const finalTicks = isNegative ? -ticks : ticks;
-
+        const sign = isNegative ? -1 : 1;
         const timeSpan = new TimeSpan();
-        timeSpan.ticks = finalTicks;
-        timeSpan.days = Math.floor(Math.abs(finalTicks) / ticksPerDay) * (isNegative ? -1 : 1);
-        timeSpan.hours = Math.floor((Math.abs(finalTicks) / ticksPerHour) % 24);
-        timeSpan.minutes = Math.floor((Math.abs(finalTicks) / ticksPerMinute) % 60);
-        timeSpan.seconds = Math.floor((Math.abs(finalTicks) / ticksPerSecond) % 60);
-        timeSpan.milliseconds = Math.floor((Math.abs(finalTicks) / 10000) % 1000);
-        timeSpan.microseconds = Math.floor((Math.abs(finalTicks) / 10) % 1000);
-        timeSpan.nanoseconds = Math.floor((Math.abs(finalTicks) % 10) * 100);
-        timeSpan.totalDays = finalTicks / ticksPerDay;
-        timeSpan.totalHours = finalTicks / ticksPerHour;
-        timeSpan.totalMinutes = finalTicks / ticksPerMinute;
-        timeSpan.totalSeconds = finalTicks / ticksPerSecond;
-        timeSpan.totalMilliseconds = finalTicks / 10000;
-        timeSpan.totalMicroseconds = finalTicks / 10;
-        timeSpan.totalNanoseconds = finalTicks * 100;
+        parsedTicks.set(timeSpan, isNegative ? -absTicks : absTicks);
+        timeSpan.ticks = Number(absTicks) * sign;
+
+        const parts = exactParts(absTicks);
+        timeSpan.days = parts.days * sign;
+        timeSpan.hours = parts.hours;
+        timeSpan.minutes = parts.minutes;
+        timeSpan.seconds = parts.seconds;
+        timeSpan.milliseconds = Math.floor(parts.fractionalTicks / 10000);
+        timeSpan.microseconds = Math.floor(parts.fractionalTicks / 10) % 1000;
+        timeSpan.nanoseconds = (parts.fractionalTicks % 10) * 100;
+        timeSpan.totalDays = timeSpan.ticks / Number(ticksPerDay);
+        timeSpan.totalHours = timeSpan.ticks / Number(ticksPerHour);
+        timeSpan.totalMinutes = timeSpan.ticks / Number(ticksPerMinute);
+        timeSpan.totalSeconds = timeSpan.ticks / Number(ticksPerSecond);
+        timeSpan.totalMilliseconds = timeSpan.ticks / 10000;
+        timeSpan.totalMicroseconds = timeSpan.ticks / 10;
+        timeSpan.totalNanoseconds = timeSpan.ticks * 100;
 
         return timeSpan;
     }
@@ -145,18 +157,11 @@ export class TimeSpan {
      */
     toString(): string {
         const isNegative = this.ticks < 0;
-        const absTicks = Math.abs(this.ticks);
-
-        const ticksPerDay = 864000000000;
-        const ticksPerHour = 36000000000;
-        const ticksPerMinute = 600000000;
-        const ticksPerSecond = 10000000;
-
-        const days = Math.floor(absTicks / ticksPerDay);
-        const hours = Math.floor((absTicks / ticksPerHour) % 24);
-        const minutes = Math.floor((absTicks / ticksPerMinute) % 60);
-        const seconds = Math.floor((absTicks / ticksPerSecond) % 60);
-        const fractionalTicks = absTicks % ticksPerSecond;
+        // Retain exact parsed ticks without changing the public, writable numeric ticks property.
+        const exact = parsedTicks.get(this);
+        const { days, hours, minutes, seconds, fractionalTicks } = exact !== undefined && Number(exact) === this.ticks
+            ? exactParts(isNegative ? -exact : exact)
+            : numericParts(Math.abs(this.ticks));
 
         const parts: string[] = [];
 

@@ -3,10 +3,11 @@
 
 import { Guid } from '../Guid';
 
-describe('when parsing', () => {
-    const originalAsString = '02f7990b-0b05-af48-aa1a-df78be031808';
-    const parsed = Guid.parse(originalAsString);
-    const parsedAsString = parsed.toString();
+const canonical = '02f7990b-0b05-af48-aa1a-df78be031808';
+const inputs = [canonical, canonical.toUpperCase(), '02F7990b-0B05-Af48-aa1A-Df78Be031808'];
 
-    it('should be the same', () => parsedAsString.should.equal(originalAsString));
+describe('when parsing', () => {
+    for (const input of inputs) {
+        it(`should parse ${input} as the same identifier`, () => Guid.parse(input).toString().should.equal(canonical));
+    }
 });

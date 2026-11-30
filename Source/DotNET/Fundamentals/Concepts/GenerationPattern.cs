@@ -16,6 +16,9 @@ internal sealed record GenerationPattern(string Text, IReadOnlyList<GenerationPa
     /// </summary>
     internal const int LengthLimit = 256;
 
+    const int SourceLengthLimit = 32_768;
+    const int DiagnosticLengthLimit = 128;
+
     /// <summary>
     /// Gets the width of the appended check digits.
     /// </summary>
@@ -47,6 +50,7 @@ internal sealed record GenerationPattern(string Text, IReadOnlyList<GenerationPa
     internal static GenerationPattern Parse(string pattern, Checksum checksum = Checksum.None)
     {
         _ = GenerationChecksum.Width(checksum);
+        ValidateSourceLength(pattern);
         if (pattern is null)
         {
             throw new InvalidValuePattern(pattern, "empty pattern");
@@ -60,4 +64,26 @@ internal sealed record GenerationPattern(string Text, IReadOnlyList<GenerationPa
 
         return result;
     }
+
+    /// <summary>
+    /// Rejects source text that exceeds the pattern source limit.
+    /// </summary>
+    /// <param name="pattern">The authored pattern.</param>
+    /// <exception cref="InvalidValuePattern">The source exceeds its length limit.</exception>
+    internal static void ValidateSourceLength(string? pattern)
+    {
+        if (pattern is { Length: > SourceLengthLimit })
+        {
+            throw new InvalidValuePattern(pattern, $"source length exceeds {SourceLengthLimit} characters");
+        }
+    }
+
+    /// <summary>
+    /// Formats a bounded excerpt for a pattern diagnostic.
+    /// </summary>
+    /// <param name="pattern">The authored pattern.</param>
+    /// <returns>The pattern or a truncated excerpt.</returns>
+    internal static string? DiagnosticExcerpt(string? pattern) => pattern is { Length: > DiagnosticLengthLimit }
+        ? $"{pattern.AsSpan(0, DiagnosticLengthLimit - 3)}..."
+        : pattern;
 }

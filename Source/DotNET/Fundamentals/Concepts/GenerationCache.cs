@@ -7,16 +7,25 @@ using System.Diagnostics.CodeAnalysis;
 namespace Cratis.Concepts;
 
 /// <summary>
-/// Retains a bounded set of shared calculations without locking cache hits.
+/// Retains completed calculations within a weight budget and shares in-flight work by key.
 /// </summary>
 /// <typeparam name="TKey">The complete input identity of a calculation.</typeparam>
 /// <typeparam name="TValue">The calculated value, with the constructor metadata required by Lazy.</typeparam>
-internal sealed class GenerationCache<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>
+/// <param name="weight">Measures a completed value, or null for unit weight.</param>
+/// <param name="weightBudget">The aggregate retained weight limit.</param>
+/// <param name="entryWeightLimit">The maximum weight of one retained value.</param>
+internal sealed class GenerationCache<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>(
+    Func<TValue, int>? weight = null,
+    int weightBudget = 128,
+    int entryWeightLimit = 1)
     where TKey : notnull
 {
     const int Capacity = 128;
-    readonly ConcurrentDictionary<TKey, Lazy<TValue>> _entries = new();
+    readonly ConcurrentDictionary<TKey, TValue> _entries = new();
+    readonly Dictionary<TKey, Lazy<TValue>> _inFlight = [];
+    readonly Queue<(TKey Key, int Weight)> _retentionOrder = new();
     readonly Lock _missLock = new();
+    int _retainedWeight;
 
     /// <summary>
     /// Gets a retained value or shares its construction with concurrent callers.
@@ -26,33 +35,67 @@ internal sealed class GenerationCache<TKey, [DynamicallyAccessedMembers(Dynamica
     /// <returns>The completed value; failed calculations are not retained.</returns>
     internal TValue Get(TKey key, Func<TKey, TValue> create)
     {
-        if (!_entries.TryGetValue(key, out var entry))
+        if (_entries.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        Lazy<TValue> pending;
+        lock (_missLock)
+        {
+            if (_entries.TryGetValue(key, out cached))
+            {
+                return cached;
+            }
+
+            if (!_inFlight.TryGetValue(key, out var shared))
+            {
+                shared = new(() => Build(key, create), LazyThreadSafetyMode.ExecutionAndPublication);
+                _inFlight.Add(key, shared);
+            }
+
+            pending = shared;
+        }
+
+        return pending.Value;
+    }
+
+    TValue Build(TKey key, Func<TKey, TValue> create)
+    {
+        try
+        {
+            var value = create(key);
+            var entryWeight = weight?.Invoke(value) ?? 1;
+            if (entryWeight <= entryWeightLimit && entryWeight <= weightBudget)
+            {
+                lock (_missLock)
+                {
+                    Retain(key, value, entryWeight);
+                }
+            }
+
+            return value;
+        }
+        finally
         {
             lock (_missLock)
             {
-                if (!_entries.TryGetValue(key, out entry))
-                {
-                    if (_entries.Count == Capacity)
-                    {
-                        _entries.Clear();
-                    }
-
-                    entry = new(() => create(key), LazyThreadSafetyMode.ExecutionAndPublication);
-                    _entries[key] = entry;
-                }
+                _inFlight.Remove(key);
             }
         }
+    }
 
-        try
+    void Retain(TKey key, TValue value, int entryWeight)
+    {
+        while (_retentionOrder.Count == Capacity || entryWeight > weightBudget - _retainedWeight)
         {
-            return entry.Value;
+            var evicted = _retentionOrder.Dequeue();
+            _entries.TryRemove(evicted.Key, out _);
+            _retainedWeight -= evicted.Weight;
         }
-        catch
-        {
-            // Do not retain failed constructions. Remove only this particular lazy,
-            // not a replacement published after a concurrent cache clear.
-            ((ICollection<KeyValuePair<TKey, Lazy<TValue>>>)_entries).Remove(new(key, entry));
-            throw;
-        }
+
+        _entries[key] = value;
+        _retentionOrder.Enqueue((key, entryWeight));
+        _retainedWeight += entryWeight;
     }
 }

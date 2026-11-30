@@ -42,6 +42,7 @@ class Projection {
   anywhere else — so `String`, `Number` and `Boolean` come back as primitives, a `ConceptAs` type comes
   back wrapped, and a type with a registered converter goes through it.
 - Lookup with a new key instance works when key content is equal.
+- With the built-in `Date` converter, ISO keys that differ below a millisecond remain distinct and retain their precision when written back. The keys are still `Date` instances. Use the keys returned by `entries()` to look up sub-millisecond instants; a new `Date` cannot represent that precision.
 
 > [!NOTE]
 > A `ConceptAs` **key** is written as the JSON text of its underlying value, so a string concept
