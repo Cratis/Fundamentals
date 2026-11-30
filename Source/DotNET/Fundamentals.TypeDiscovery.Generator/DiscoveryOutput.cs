@@ -24,12 +24,16 @@ internal static class DiscoveryOutput
             .GroupBy(static type => type.Expression).Where(static group => group.Select(static type => type.Assembly).Distinct().Count() > 1)
             .Select(static group => group.Key),
             StringComparer.Ordinal);
-        var types = currentTypes.Where(type => (!type.IsEnum || type.CanReferenceEnum) && !referencedNames.Contains(type.Expression))
+        var types = currentTypes.Where(static type => !type.IsEnum || type.CanReferenceEnum)
             .GroupBy(static type => type.Expression).Select(static group => group.First()).ToArray();
+        var ownTypes = new HashSet<string>(types.Select(static type => type.Expression), StringComparer.Ordinal);
+
+        // Source names win in this compilation. Only references to external symbols need filtering.
+        ambiguousNames.UnionWith(ownTypes);
         var packageTypes = referenceArray.SelectMany(static reference => reference.PackageTypes).Where(type => !ambiguousNames.Contains(type.Expression)).ToArray();
         var symbols = types.Concat(packageTypes).ToArray();
         var contracts = GetContracts(types, identities, ambiguousNames);
-        var bindings = GetBindings(types, identities).Concat(GetBindings(packageTypes))
+        var bindings = GetBindings(types, ambiguousNames, identities).Concat(GetBindings(packageTypes, ambiguousNames))
             .OrderBy(static binding => binding.ServiceExpression, StringComparer.Ordinal).ThenBy(static binding => binding.ImplementationExpression, StringComparer.Ordinal).ToImmutableArray();
         var selfBindings = symbols.Where(static type => type.IsSelfBinding).Select(static type => (ImplementationExpression: type.Expression, LifetimeExpression: type.Lifetime))
             .OrderBy(static binding => binding.ImplementationExpression, StringComparer.Ordinal).ToImmutableArray();
@@ -45,28 +49,31 @@ internal static class DiscoveryOutput
             preserved,
             experimentalIds,
             [.. types.Where(static type => type.IsEnum).Select(static type => type.Expression).OrderBy(static name => name, StringComparer.Ordinal)],
-            new HashSet<string>(types.Select(static type => type.Expression), StringComparer.Ordinal));
+            ownTypes,
+            ownTypes.Overlaps(referencedNames));
     }
 
     static ImmutableArray<(string ContractExpression, ImmutableArray<string> ImplementorExpressions)> GetContracts(
         DiscoveredType[] types, HashSet<string> identities, HashSet<string> ambiguousNames) =>
         [
             .. types.Where(static type => type.IsImplementation)
-                .SelectMany(type => type.Contracts.Where(contract => IsAccessible(contract.Assembly, identities) && !ambiguousNames.Contains(contract.Expression))
+                .SelectMany(type => type.Contracts.Where(contract => CanReference(contract.Expression, contract.Assembly, ambiguousNames, identities))
                     .Select(contract => (Contract: contract.Expression, Implementation: type.Expression)))
                 .GroupBy(static entry => entry.Contract)
                 .OrderBy(static group => group.Key, StringComparer.Ordinal)
                 .Select(static group => (group.Key, group.Select(static entry => entry.Implementation).Distinct().OrderBy(static name => name, StringComparer.Ordinal).ToImmutableArray()))
         ];
 
-    static IEnumerable<(string ServiceExpression, string ImplementationExpression, string LifetimeExpression)> GetBindings(DiscoveredType[] symbols, HashSet<string>? identities = null)
+    static IEnumerable<(string ServiceExpression, string ImplementationExpression, string LifetimeExpression)> GetBindings(
+        DiscoveredType[] symbols, HashSet<string> ambiguousNames, HashSet<string>? identities = null)
     {
         var eligible = symbols.Where(static type => !type.IgnoreConvention).ToArray();
         var counts = eligible.SelectMany(static type => type.Interfaces).GroupBy(static contract => contract.Key)
             .ToDictionary(static group => group.Key, static group => group.Count());
         foreach (var type in eligible.Where(static type => type.IsImplementation))
         {
-            var matches = type.Interfaces.Where(contract => contract.Matches && (identities is null || (contract.Accessible && IsAccessible(contract.Assembly, identities)))).ToArray();
+            var matches = type.Interfaces.Where(contract => contract.Matches && (identities is null || contract.Accessible) &&
+                CanReference(contract.Expression, contract.Assembly, ambiguousNames, identities)).ToArray();
             if (matches.Length == 1 && counts[matches[0].Key] == 1)
             {
                 yield return (matches[0].Expression, type.Expression, type.Lifetime);
@@ -74,5 +81,6 @@ internal static class DiscoveryOutput
         }
     }
 
-    static bool IsAccessible(string assembly, HashSet<string> identities) => assembly.Length == 0 || identities.Contains(assembly);
+    static bool CanReference(string expression, string assembly, HashSet<string> ambiguousNames, HashSet<string>? identities) =>
+        assembly.Length == 0 || (!ambiguousNames.Contains(expression) && (identities?.Contains(assembly) != false));
 }

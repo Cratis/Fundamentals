@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 
 namespace Cratis.Types;
 
@@ -12,15 +13,11 @@ namespace Cratis.Types;
 /// </summary>
 public static class GeneratedTypeDiscoveryRegistry
 {
-    /// <summary>
-    /// Two locks, and the order between them is load-bearing. _gate guards _providers and
-    /// _closureWalkGate guards _assembliesProcessedByClosureWalk; the walk holds _closureWalkGate across
-    /// module constructors that call Register, so _closureWalkGate is taken before _gate and never the
-    /// reverse. One lock for both would hold the provider lock across arbitrary module-initializer code.
-    /// </summary>
     static readonly Lock _gate = new();
-    static readonly Lock _closureWalkGate = new();
-    static readonly List<ICanProvideAssembliesForDiscovery> _providers = [];
+    static readonly List<ProviderRegistration> _providers = [];
+
+    /// <summary>Keeps each collectible provider alive with its declaring assembly, not with the registry.</summary>
+    static readonly ConditionalWeakTable<Assembly, List<ICanProvideAssembliesForDiscovery>> _collectibleProviders = [];
 
     /// <summary>
     /// The assemblies a completed walk processed, held by weak keys: an assembly in a collectible AssemblyLoadContext
@@ -28,20 +25,12 @@ public static class GeneratedTypeDiscoveryRegistry
     /// </summary>
     static readonly ConditionalWeakTable<Assembly, object> _assembliesProcessedByClosureWalk = [];
     static readonly object _processed = new();
+    static long _providerRevision;
 
     /// <summary>
     /// Gets the currently registered providers.
     /// </summary>
-    public static IEnumerable<ICanProvideAssembliesForDiscovery> Providers
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return [.. _providers];
-            }
-        }
-    }
+    public static IEnumerable<ICanProvideAssembliesForDiscovery> Providers => GetProviderSnapshot(out _);
 
     /// <summary>
     /// Registers a generated provider.
@@ -51,14 +40,23 @@ public static class GeneratedTypeDiscoveryRegistry
     {
         ArgumentNullException.ThrowIfNull(provider);
 
+        var providerType = provider.GetType();
+        var assembly = providerType.Assembly;
+        var collectible = assembly.IsCollectible;
         lock (_gate)
         {
-            if (_providers.Exists(_ => _.GetType() == provider.GetType()))
+            if (_providers.Exists(registration => registration.Provider?.GetType() == providerType))
             {
                 return;
             }
 
-            _providers.Add(provider);
+            if (collectible)
+            {
+                _collectibleProviders.GetOrCreateValue(assembly).Add(provider);
+            }
+
+            _providers.Add(new ProviderRegistration(provider, collectible));
+            _providerRevision++;
         }
     }
 
@@ -71,11 +69,12 @@ public static class GeneratedTypeDiscoveryRegistry
     /// declares it. Under JIT, a module constructor runs only when the runtime first needs that assembly -
     /// which for a referenced assembly nothing has touched yet is never.
     /// <see cref="Assembly.Load(AssemblyName)"/> does not run one either. So this walks the reference
-    /// closure from the loaded assemblies and the entry assembly, loads what is missing, and runs each
-    /// module constructor explicitly. An assembly that cannot be loaded is skipped rather than thrown
-    /// on: the closure of a real application names assemblies that are genuinely absent at runtime. A
-    /// module initializer that itself throws is not swallowed - it propagates, and because the runtime
-    /// caches a failed type initialization, every later call throws the same way.
+    /// closure from the loaded assemblies and the entry assembly, resolves references in the requesting
+    /// assembly's load context, and runs each module constructor explicitly. An assembly that cannot
+    /// be loaded is skipped rather than thrown on: the closure of a real application names assemblies
+    /// that are genuinely absent at runtime. A module initializer that itself throws is not swallowed -
+    /// it propagates, and because the runtime caches a failed type initialization, every later call throws
+    /// the same way.
     /// </para>
     /// <para>
     /// NativeAOT runs all compiled module initializers before Main, so after startup the registry is complete
@@ -105,6 +104,35 @@ public static class GeneratedTypeDiscoveryRegistry
         EnsureProvidersRegistered(AssemblyReferenceEnumeration.IsSupported, static assembly => assembly.GetReferencedAssemblies());
 
     /// <summary>
+    /// Gets the live providers in registration order with the revision of that snapshot.
+    /// </summary>
+    /// <param name="revision">Changes whenever a provider is added or collected.</param>
+    /// <returns>The registered providers.</returns>
+    internal static ICanProvideAssembliesForDiscovery[] GetProviderSnapshot(out long revision)
+    {
+        lock (_gate)
+        {
+            var providers = new List<ICanProvideAssembliesForDiscovery>(_providers.Count);
+            foreach (var registration in _providers)
+            {
+                if (registration.Provider is { } provider)
+                {
+                    providers.Add(provider);
+                }
+            }
+
+            if (providers.Count != _providers.Count)
+            {
+                _providers.RemoveAll(static registration => registration.Provider is null);
+                _providerRevision++;
+            }
+
+            revision = _providerRevision;
+            return [.. providers];
+        }
+    }
+
+    /// <summary>
     /// Ensures providers are registered when the runtime supports walking references.
     /// </summary>
     /// <param name="referencesCanBeEnumerated">Whether the runtime supports reference enumeration.</param>
@@ -116,22 +144,13 @@ public static class GeneratedTypeDiscoveryRegistry
             return;
         }
 
-        // The walk only produces a new outcome when an assembly no previous walk has seen enters the
-        // AppDomain - module constructors run once per process, so re-walking an unchanged assembly set
-        // is pure cost. The gate tracks the exact assemblies a completed walk processed rather than a
-        // once-latch or a loaded-assembly count, which keeps the late-load semantics intact under
-        // concurrency: an assembly loaded after - or concurrently with - a walk is not yet in the set,
-        // so the next registration call walks again and runs its module constructor, while the
-        // steady-state call reduces to one set-containment check per loaded assembly.
-        lock (_closureWalkGate)
+        // Walks can overlap: binding and module initialization may call back into discovery on another
+        // thread. Let the runtime coordinate initialization and use the thread-safe weak table to
+        // publish processed assemblies separately, without a lock around the walk.
+        var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
+        if (!Array.TrueForAll(loadedAssemblies, IsProcessed))
         {
-            var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-            if (Array.TrueForAll(loadedAssemblies, IsProcessed))
-            {
-                return;
-            }
-
-            WalkAssemblyClosureAndRunModuleConstructors(referencesOf);
+            WalkAssemblyClosureAndRunModuleConstructors(loadedAssemblies, referencesOf);
         }
     }
 
@@ -139,30 +158,20 @@ public static class GeneratedTypeDiscoveryRegistry
     /// Walks the reference closure of every assembly no previous walk processed, loads what is missing and runs
     /// each newly reached module constructor.
     /// </summary>
+    /// <param name="loadedAssemblies">The assemblies loaded at the start of the walk.</param>
     /// <param name="referencesOf">The operation that enumerates an assembly's references.</param>
     /// <remarks>
     /// The walk is incremental. An assembly a previous walk processed had its whole reference closure loaded
     /// and processed by that walk, so only what is new since then - an assembly loaded by the application, a
-    /// late-loaded plugin, a dynamic or collectible assembly a library emitted - is walked from. Starting over
-    /// from every loaded assembly on each call made a walk cost the size of the whole closure, and with every
-    /// name resolved by asking each loaded assembly for its <see cref="AssemblyName"/> the cost of one walk grew
-    /// with the square of it. A process that emits an assembly between calls - a spec harness building a service
-    /// provider per spec does - paid that on every call.
+    /// late-loaded plugin, a dynamic or collectible assembly a library emitted - is walked from.
     /// </remarks>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only reached when reference enumeration is supported. Referenced assemblies may have been removed by trimming or fail to load and are skipped; NativeAOT runs compiled module initializers at startup instead.")]
-    static void WalkAssemblyClosureAndRunModuleConstructors(Func<Assembly, AssemblyName[]> referencesOf)
+    static void WalkAssemblyClosureAndRunModuleConstructors(Assembly[] loadedAssemblies, Func<Assembly, AssemblyName[]> referencesOf)
     {
-        var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-        var loadedByName = new Dictionary<string, List<(AssemblyName Name, Assembly Assembly)>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var loadedAssembly in loadedAssemblies)
-        {
-            AddByName(loadedAssembly);
-        }
-
         var newlyReached = new List<Assembly>();
         var reached = new HashSet<Assembly>();
-        HashSet<string> visitedAssemblyNames = [with(StringComparer.OrdinalIgnoreCase)];
-        var assemblyNamesToLoad = new Queue<AssemblyName>();
+        var visitedReferences = new Dictionary<AssemblyLoadContext, HashSet<string>>(ReferenceEqualityComparer.Instance);
+        var referencesToLoad = new Queue<(AssemblyLoadContext Context, AssemblyName Name)>();
 
         foreach (var loadedAssembly in loadedAssemblies)
         {
@@ -174,22 +183,12 @@ public static class GeneratedTypeDiscoveryRegistry
             Reach(entryAssembly);
         }
 
-        while (assemblyNamesToLoad.TryDequeue(out var assemblyName))
+        while (referencesToLoad.TryDequeue(out var reference))
         {
-            var assembly = Find(assemblyName);
-
-            if (assembly is null)
+            if (TryLoad(reference.Context, reference.Name) is { } assembly)
             {
-                assembly = TryLoad(assemblyName);
-                if (assembly is null)
-                {
-                    continue;
-                }
-
-                AddByName(assembly);
+                Reach(assembly);
             }
-
-            Reach(assembly);
         }
 
         RunModuleConstructorsAndMarkProcessed(newlyReached);
@@ -203,56 +202,28 @@ public static class GeneratedTypeDiscoveryRegistry
             }
 
             newlyReached.Add(assembly);
+            var context = AssemblyLoadContext.GetLoadContext(assembly) ?? AssemblyLoadContext.Default;
+            if (!visitedReferences.TryGetValue(context, out var names))
+            {
+                names = [with(StringComparer.OrdinalIgnoreCase)];
+                visitedReferences.Add(context, names);
+            }
+
             foreach (var referencedAssemblyName in referencesOf(assembly))
             {
-                if (visitedAssemblyNames.Add(referencedAssemblyName.FullName))
+                if (names.Add(referencedAssemblyName.FullName))
                 {
-                    assemblyNamesToLoad.Enqueue(referencedAssemblyName);
+                    referencesToLoad.Enqueue((context, referencedAssemblyName));
                 }
             }
-        }
-
-        void AddByName(Assembly assembly)
-        {
-            var name = assembly.GetName();
-            if (name.Name is null)
-            {
-                return;
-            }
-
-            if (!loadedByName.TryGetValue(name.Name, out var candidates))
-            {
-                candidates = [];
-                loadedByName[name.Name] = candidates;
-            }
-
-            candidates.Add((name, assembly));
-        }
-
-        Assembly? Find(AssemblyName reference)
-        {
-            if (reference.Name is null || !loadedByName.TryGetValue(reference.Name, out var candidates))
-            {
-                return null;
-            }
-
-            foreach (var (name, assembly) in candidates)
-            {
-                if (AssemblyName.ReferenceMatchesDefinition(name, reference))
-                {
-                    return assembly;
-                }
-            }
-
-            return null;
         }
     }
 
-    static Assembly? TryLoad(AssemblyName assemblyName)
+    static Assembly? TryLoad(AssemblyLoadContext context, AssemblyName assemblyName)
     {
         try
         {
-            return Assembly.Load(assemblyName);
+            return context.LoadFromAssemblyName(assemblyName);
         }
         catch (Exception exception) when (exception is FileNotFoundException or FileLoadException or BadImageFormatException)
         {
@@ -270,10 +241,19 @@ public static class GeneratedTypeDiscoveryRegistry
             }
 
             // Dynamic assemblies are marked as processed too - they have no module constructor to run,
-            // and leaving them out would make the gate walk again on every call for as long as one is loaded.
+            // and leaving them out would trigger a walk on every call for as long as one is loaded.
             _assembliesProcessedByClosureWalk.AddOrUpdate(assembly, _processed);
         }
     }
 
     static bool IsProcessed(Assembly assembly) => _assembliesProcessedByClosureWalk.TryGetValue(assembly, out _);
+
+    sealed class ProviderRegistration(ICanProvideAssembliesForDiscovery provider, bool collectible)
+    {
+        readonly WeakReference<ICanProvideAssembliesForDiscovery>? _weak = collectible ? new(provider) : null;
+
+        public ICanProvideAssembliesForDiscovery? Provider => _weak?.TryGetTarget(out var provider) == true ? provider : StrongProvider;
+
+        ICanProvideAssembliesForDiscovery? StrongProvider { get; } = collectible ? null : provider;
+    }
 }
