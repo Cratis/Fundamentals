@@ -173,7 +173,7 @@ public class DerivedTypes : IDerivedTypes
 
     void ThrowIfTargetTypeMismatchesForDerivedType(Type derivedType, Type targetType)
     {
-        if (!derivedType.IsAssignableTo(targetType))
+        if (derivedType == targetType || !derivedType.IsAssignableTo(targetType))
         {
             throw new TargetTypeMismatchForDerivedType(derivedType);
         }

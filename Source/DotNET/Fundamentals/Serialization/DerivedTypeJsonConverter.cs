@@ -46,7 +46,7 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
         {
             var derivedTypeId = (DerivedTypeId)value.GetString()!;
             var derivedType = _derivedTypes.GetDerivedTypeFor(typeToConvert, derivedTypeId);
-            var instance = document.Deserialize(derivedType, options);
+            var instance = document.Deserialize(DerivedTypeJsonConverterFactory.GetConcreteTypeInfo(derivedType, options));
             return (T)instance!;
         }
         return default!;
