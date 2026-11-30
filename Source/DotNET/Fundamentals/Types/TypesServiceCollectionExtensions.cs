@@ -113,8 +113,7 @@ public static class TypesServiceCollectionExtensions
     /// </remarks>
     static Types DefaultUniverse()
     {
-        // Outside the gate: the walk holds its own lock across module constructors, and a module
-        // constructor is free to ask for this universe. Nesting the two locks would let that deadlock.
+        // Outside the gate: binding and module initialization can call back to request this universe.
         GeneratedTypeDiscoveryRegistry.EnsureProvidersRegistered();
 
         lock (_defaultUniverseGate)

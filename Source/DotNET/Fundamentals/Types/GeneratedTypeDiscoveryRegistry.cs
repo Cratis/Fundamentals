@@ -12,14 +12,7 @@ namespace Cratis.Types;
 /// </summary>
 public static class GeneratedTypeDiscoveryRegistry
 {
-    /// <summary>
-    /// Two locks, and the order between them is load-bearing. _gate guards _providers and
-    /// _closureWalkGate guards _assembliesProcessedByClosureWalk; the walk holds _closureWalkGate across
-    /// module constructors that call Register, so _closureWalkGate is taken before _gate and never the
-    /// reverse. One lock for both would hold the provider lock across arbitrary module-initializer code.
-    /// </summary>
     static readonly Lock _gate = new();
-    static readonly Lock _closureWalkGate = new();
     static readonly List<ICanProvideAssembliesForDiscovery> _providers = [];
 
     /// <summary>
@@ -116,22 +109,13 @@ public static class GeneratedTypeDiscoveryRegistry
             return;
         }
 
-        // The walk only produces a new outcome when an assembly no previous walk has seen enters the
-        // AppDomain - module constructors run once per process, so re-walking an unchanged assembly set
-        // is pure cost. The gate tracks the exact assemblies a completed walk processed rather than a
-        // once-latch or a loaded-assembly count, which keeps the late-load semantics intact under
-        // concurrency: an assembly loaded after - or concurrently with - a walk is not yet in the set,
-        // so the next registration call walks again and runs its module constructor, while the
-        // steady-state call reduces to one set-containment check per loaded assembly.
-        lock (_closureWalkGate)
+        // Walks can overlap: binding and module initialization may call back into discovery on another
+        // thread. Let the runtime coordinate initialization and use the thread-safe weak table to
+        // publish processed assemblies separately, without a lock around the walk.
+        var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
+        if (!Array.TrueForAll(loadedAssemblies, IsProcessed))
         {
-            var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-            if (Array.TrueForAll(loadedAssemblies, IsProcessed))
-            {
-                return;
-            }
-
-            WalkAssemblyClosureAndRunModuleConstructors(referencesOf);
+            WalkAssemblyClosureAndRunModuleConstructors(loadedAssemblies, referencesOf);
         }
     }
 
@@ -139,6 +123,7 @@ public static class GeneratedTypeDiscoveryRegistry
     /// Walks the reference closure of every assembly no previous walk processed, loads what is missing and runs
     /// each newly reached module constructor.
     /// </summary>
+    /// <param name="loadedAssemblies">The assemblies loaded at the start of the walk.</param>
     /// <param name="referencesOf">The operation that enumerates an assembly's references.</param>
     /// <remarks>
     /// The walk is incremental. An assembly a previous walk processed had its whole reference closure loaded
@@ -150,9 +135,8 @@ public static class GeneratedTypeDiscoveryRegistry
     /// provider per spec does - paid that on every call.
     /// </remarks>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only reached when reference enumeration is supported. Referenced assemblies may have been removed by trimming or fail to load and are skipped; NativeAOT runs compiled module initializers at startup instead.")]
-    static void WalkAssemblyClosureAndRunModuleConstructors(Func<Assembly, AssemblyName[]> referencesOf)
+    static void WalkAssemblyClosureAndRunModuleConstructors(Assembly[] loadedAssemblies, Func<Assembly, AssemblyName[]> referencesOf)
     {
-        var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
         var loadedByName = new Dictionary<string, List<(AssemblyName Name, Assembly Assembly)>>(StringComparer.OrdinalIgnoreCase);
         foreach (var loadedAssembly in loadedAssemblies)
         {
@@ -270,7 +254,7 @@ public static class GeneratedTypeDiscoveryRegistry
             }
 
             // Dynamic assemblies are marked as processed too - they have no module constructor to run,
-            // and leaving them out would make the gate walk again on every call for as long as one is loaded.
+            // and leaving them out would trigger a walk on every call for as long as one is loaded.
             _assembliesProcessedByClosureWalk.AddOrUpdate(assembly, _processed);
         }
     }
