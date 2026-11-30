@@ -17,6 +17,8 @@ public class ConceptAsJsonConverter<T> : JsonConverter<T>
     static readonly Type _conceptValueType = typeof(T).GetConceptValueType();
 
     /// <inheritdoc/>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Structured values use well-known concept value types whose members are preserved.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Structured values use well-known concept value types that are safe for AOT.")]
     public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         object? value;
@@ -93,6 +95,11 @@ public class ConceptAsJsonConverter<T> : JsonConverter<T>
                     // data quietly dropped rather than a build-time or run-time signal pointing at the cause.
                     throw new UnsupportedConceptValueType(conceptValueType);
                 }
+                break;
+
+            case JsonTokenType.StartObject:
+            case JsonTokenType.StartArray:
+                value = JsonSerializer.Deserialize(ref reader, conceptValueType, options);
                 break;
 
             default:
