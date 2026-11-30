@@ -30,6 +30,7 @@ internal sealed class SubscriberScopedTransformingSubject<TSource, TResult>(Func
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            ArgumentNullException.ThrowIfNull(observer);
             connect = _current is null && !_terminal;
             generation = _current ??= new(this, _gate);
             var attachment = generation.Replay.Reserve(observer);

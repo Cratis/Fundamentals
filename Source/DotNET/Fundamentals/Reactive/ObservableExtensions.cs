@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 
@@ -26,12 +25,12 @@ public static class ObservableExtensions
     }
 
     /// <summary>
-    /// Invokes an action and wraps the observable result in a subject providing, with a cancellation token passed to the action that cancels when the subject is completed.
+    /// Invokes an action and wraps the observable result in a subject. The action's token is canceled on completion, error, or disposal.
     /// </summary>
     /// <param name="instance">The instance to extend.</param>
     /// <param name="action">The action to invoke that returns an observable.</param>
     /// <typeparam name="TResult">Type of result.</typeparam>
-    /// <returns>The subject.</returns>
+    /// <returns>A subject that also implements <see cref="IDisposable"/>.</returns>
     /// <remarks>
     /// The returned subject replays its most recent value to whoever subscribes to it. Callers wrap an observable
     /// here and hand the subject on to a consumer that subscribes later, so a source emitting synchronously while
@@ -47,14 +46,14 @@ public static class ObservableExtensions
         => WrapWithReplayingSubject(action, observable => observable);
 
     /// <summary>
-    /// Invokes an action and wraps the observable result in a subject providing, with a cancellation token passed to the action that cancels when the subject is completed.
+    /// Invokes an action and wraps the observable result in a subject. The action's token is canceled on completion, error, or disposal.
     /// </summary>
     /// <param name="instance">The instance to extend.</param>
     /// <param name="action">The action to invoke that returns an observable.</param>
     /// <param name="transform">The transform to apply to the observable result.</param>
     /// <typeparam name="TResult">Type of result.</typeparam>
     /// <typeparam name="TSource">Type of source.</typeparam>
-    /// <returns>The subject.</returns>
+    /// <returns>A subject that also implements <see cref="IDisposable"/>.</returns>
     /// <remarks>
     /// The returned subject replays its most recent value - see <see cref="InvokeAndWrapWithSubject{TResult}"/> for why.
     /// </remarks>
@@ -65,29 +64,8 @@ public static class ObservableExtensions
 #pragma warning restore RCS1175 // Unused 'this' parameter
         => WrapWithReplayingSubject(action, observable => observable.Select(transform));
 
-    static ReplaySubject<TResult> WrapWithReplayingSubject<TResult, TSource>(
+    static ReplayingObservableSubject<TResult> WrapWithReplayingSubject<TResult, TSource>(
         Func<CancellationToken, IObservable<TSource>> action,
-        Func<IObservable<TSource>, IObservable<TResult>> compose)
-    {
-        // Both the token source and the subscription live for as long as the returned subject does and are
-        // disposed when it completes, which is beyond the scope the analyzer can see.
-#pragma warning disable CA2000 // Dispose objects before losing scope
-        var cts = new CancellationTokenSource();
-        var subject = new ReplaySubject<TResult>(1);
-
-        // Assigned after the completion handler is wired up, so a source that completes synchronously still gets
-        // its subscription disposed - SingleAssignmentDisposable disposes whatever is assigned to it afterwards.
-        var subscription = new SingleAssignmentDisposable();
-#pragma warning restore CA2000 // Dispose objects before losing scope
-
-        subject.Subscribe(_ => { }, _ => { }, () =>
-        {
-            subscription.Dispose();
-            cts.Cancel();
-            cts.Dispose();
-        });
-
-        subscription.Disposable = compose(action(cts.Token)).Subscribe(subject);
-        return subject;
-    }
+        Func<IObservable<TSource>, IObservable<TResult>> compose) =>
+        ReplayingObservableSubject<TResult>.Create(token => compose(action(token)));
 }
