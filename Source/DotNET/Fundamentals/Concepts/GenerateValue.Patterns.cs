@@ -5,11 +5,16 @@ namespace Cratis.Concepts;
 
 public static partial class GenerateValue
 {
+    /// <summary>
+    /// The estimated byte limit for an individual retained support graph.
+    /// </summary>
+    internal const int SupportCacheEntryWeightLimit = SupportCacheWeightBudget / 8;
+
     const int SupportCacheWeightBudget = 8 * 1024 * 1024;
 
     static readonly GenerationCache<(string Pattern, Checksum Checksum), GenerationPattern> _patterns = new();
     static readonly GenerationCache<(string Pattern, Checksum Checksum, DateOnly? Date), GenerationPatternSupport> _supports =
-        new(support => support.RetainedWeight, SupportCacheWeightBudget, SupportCacheWeightBudget / 16);
+        new(support => support.RetainedWeight, SupportCacheWeightBudget, SupportCacheEntryWeightLimit);
 
     /// <summary>
     /// Creates a uniformly selected distinct string from a finite printable-ASCII pattern.
@@ -64,7 +69,7 @@ public static partial class GenerateValue
         }
 
         // A context must not create duplicate support entries for date-free patterns.
-        var support = _supports.Get((pattern, checksum, parsed.HasDates ? date : null), key => new(parsed, key.Date));
+        var support = _supports.Get((parsed.Text, checksum, parsed.HasDates ? date : null), key => new(parsed, key.Date));
         if (support.Count.IsZero)
         {
             throw new EmptyPatternSupport(pattern);
