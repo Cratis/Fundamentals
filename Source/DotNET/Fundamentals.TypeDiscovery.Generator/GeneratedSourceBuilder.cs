@@ -51,6 +51,7 @@ internal static class GeneratedSourceBuilder
     /// <param name="experimentalDiagnosticIds">Experimental diagnostic identifiers.</param>
     /// <param name="enumTypes">Enum type expressions declared in the current assembly.</param>
     /// <param name="ownTypes">Expressions of the types declared in the current assembly. A binding whose implementation is not among them comes from a referenced package and is emitted guarded, so a package that removed the type cannot break the provider. When omitted, every type is treated as the assembly's own.</param>
+    /// <param name="hasSourceNamesakes">Whether a source type intentionally shadows a referenced type in the provider.</param>
     /// <returns>The complete provider source text.</returns>
     public static string BuildFromNames(
         ImmutableArray<string> namedTypes,
@@ -60,7 +61,8 @@ internal static class GeneratedSourceBuilder
         IEnumerable<string> implementationsWithPublicConstructors,
         ImmutableArray<string> experimentalDiagnosticIds,
         ImmutableArray<string> enumTypes = default,
-        ISet<string>? ownTypes = null)
+        ISet<string>? ownTypes = null,
+        bool hasSourceNamesakes = false)
     {
         var hasEnums = !enumTypes.IsDefaultOrEmpty;
         var enumInterface = hasEnums ? ", global::Cratis.Json.ICanCreateEnumConverters" : string.Empty;
@@ -79,7 +81,10 @@ internal static class GeneratedSourceBuilder
         }
 
         var experimentalIds = experimentalDiagnosticIds.IsDefault ? [] : experimentalDiagnosticIds;
-        var suppressedDiagnostics = string.Join(", ", ["CS0612", "CS0618", .. experimentalIds]);
+
+        // In generated expressions, the compiler's preference for the source namesake is intentional.
+        var sourceNamesakeDiagnostics = hasSourceNamesakes ? new[] { "CS0436" } : [];
+        var suppressedDiagnostics = string.Join(", ", ["CS0612", "CS0618", .. sourceNamesakeDiagnostics, .. experimentalIds]);
         var definedTypes = string.Join(",\n", namedTypes.Select(static name => $"        typeof({name})"));
 
         bool IsOwn(string expression) => ownTypes?.Contains(expression) != false;
