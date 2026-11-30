@@ -3,6 +3,7 @@
 
 import { Constructor } from './Constructor';
 import { DerivedType } from './DerivedType';
+import { preserveDateMapKey, serializeDateMapKey } from './dateMapKey';
 import { registerModuleInstance } from './duplicateInstanceGuard';
 import { Field } from './Field';
 import { Fields } from './Fields';
@@ -186,7 +187,7 @@ const deserializeValueFromField = (field: Field, value: any) => {
     if (value[JsonSerializer.DerivedTypeIdProperty]) {
         const derivedTypeId = value[JsonSerializer.DerivedTypeIdProperty];
         const candidates = [...field.derivatives, ...DerivedType.getDerivedTypesFor(field.type)];
-        type = candidates.find(_ => DerivedType.get(_) == derivedTypeId) || type;
+        type = candidates.find(_ => DerivedType.get(_) === derivedTypeId) || type;
     }
 
     return JsonSerializer.deserialize(type, JSON.stringify(value));
@@ -206,7 +207,7 @@ const serializeMapKey = (key: any): string => {
     }
 
     if (key instanceof Date) {
-        return key.toISOString();
+        return serializeDateMapKey(key);
     }
 
     // Guid, DateOnly, TimeOnly and TimeSpan keys are their plain canonical strings, as a C# dictionary
@@ -245,6 +246,11 @@ const readPlainStringMapKey = (name: string, parse: (text: string) => any, key: 
     }
 };
 
+const readConvertedMapKey = (converter: JsonConverter, key: string): any => {
+    const value = converter.read(key);
+    return converter.constructor === DateJsonConverter ? preserveDateMapKey(value, key) : value;
+};
+
 const deserializeMapKey = (keyType: Constructor, key: string): any => {
     if (keyType === String) {
         return key;
@@ -266,7 +272,7 @@ const deserializeMapKey = (keyType: Constructor, key: string): any => {
     // Check if there's a converter for this type
     const converter = converterFor(keyType);
     if (converter) {
-        return converter.read(key);
+        return readConvertedMapKey(converter, key);
     }
 
     return JsonSerializer.deserialize(keyType, key);

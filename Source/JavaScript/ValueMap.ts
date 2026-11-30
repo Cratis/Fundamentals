@@ -1,5 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
+import { comparePreciseDateMapKeys } from './dateMapKey';
 import { typeKey } from './typeKey';
 
 /**
@@ -57,7 +58,7 @@ export class ValueMap<TKey, TValue> {
         }
 
         if (typeof first === 'object' && typeof second === 'object') {
-            return JSON.stringify(first) === JSON.stringify(second);
+            return comparePreciseDateMapKeys(first, second) ?? (JSON.stringify(first) === JSON.stringify(second));
         }
 
         return false;

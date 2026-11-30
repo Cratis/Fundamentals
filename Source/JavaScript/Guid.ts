@@ -91,8 +91,13 @@ export class Guid implements IEquatable {
     /**
      * Parses a string and turns it into a {Guid}.
      * @param {string} guid String representation of guid.
+     * @throws {Error} If the string is not a valid Guid.
      */
     static parse(guid: string): Guid {
+        if (!Guid.isGuid(guid)) {
+            throw new Error('Not a Guid.');
+        }
+
         const bytes: number[] = [];
         guid.split('-').map((number, index) => {
             const bytesInChar = index < 3 ? number.match(/.{1,2}/g)?.reverse() : number.match(/.{1,2}/g);

@@ -3,7 +3,7 @@ title: GUID
 description: The Guid class in Cratis Fundamentals creates, parses and compares GUIDs in TypeScript, with string and byte conversions and JSON serialization.
 ---
 
-Use `Guid` when an identifier needs to move between a string, bytes and a value you can compare. For an incoming string, check its shape with `Guid.isGuid()` before calling `Guid.parse()`. For two separately created instances of the same identifier, use `equals()` rather than reference equality.
+Use `Guid` when an identifier needs to move between a string, bytes and a value you can compare. Use `Guid.isGuid()` to check an incoming string without parsing it. For two separately created instances of the same identifier, use `equals()` rather than reference equality.
 
 ## Creating GUIDs
 
@@ -19,7 +19,7 @@ console.log(newId.toString()); // Example output: "550e8400-e29b-d441-a716-44665
 
 ### From String
 
-`Guid.parse()` converts the supplied string; it does not reject malformed GUIDs. Validate external input with `Guid.isGuid()` first. The known identifier below needs no random generation:
+`Guid.parse()` accepts hyphenated `8-4-4-4-12` hexadecimal strings, regardless of letter case, and throws an `Error` for other text. The known identifier below needs no random generation:
 
 ```typescript
 import { Guid } from '@cratis/fundamentals';
@@ -63,7 +63,7 @@ const str = guid.toString();
 const isValid = Guid.isGuid('550e8400-e29b-41d4-a716-446655440000'); // true
 ```
 
-`Guid.isGuid()` checks the hyphenated `8-4-4-4-12` hexadecimal format, not whether an identifier exists in your application. `Guid.as()` is useful at a boundary accepting either a string or a `Guid`: it parses a string and passes an existing instance through unchanged. It does not add validation.
+`Guid.isGuid()` checks the hyphenated `8-4-4-4-12` hexadecimal format, not whether an identifier exists in your application. `Guid.as()` is useful at a boundary accepting either a string or a `Guid`: it validates and parses a string or passes an existing instance through unchanged.
 
 For a JSON request, `toJSON()` supplies the string automatically. For example, `JSON.stringify({ id: existingId })` produces `{"id":"550e8400-e29b-41d4-a716-446655440000"}` using the identifier from [From String](#from-string). Plain `JSON.parse()` reads that value back as a string, not a `Guid` instance.
 
