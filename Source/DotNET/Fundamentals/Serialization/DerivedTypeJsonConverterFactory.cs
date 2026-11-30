@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -17,6 +19,9 @@ namespace Cratis.Serialization;
 /// <param name="derivedTypes"><see cref="IDerivedTypes"/> to use for discovering correct type.</param>
 public class DerivedTypeJsonConverterFactory(IDerivedTypes derivedTypes) : JsonConverterFactory
 {
+    [SuppressMessage("Style", "IDE0028:Simplify collection initialization", Justification = "ConditionalWeakTable has no collection expression support.")]
+    static readonly ConditionalWeakTable<JsonSerializerOptions, ConcurrentDictionary<Type, Lazy<JsonTypeInfo>>> _concreteTypeInfos = new();
+
     readonly IDerivedTypes _derivedTypes = derivedTypes;
 
     /// <inheritdoc/>
@@ -49,6 +54,17 @@ public class DerivedTypeJsonConverterFactory(IDerivedTypes derivedTypes) : JsonC
             return typeInfo;
         }
 
+        // Writable copies are used to inspect write metadata and must not prime the read cache.
+        return options.IsReadOnly
+            ? _concreteTypeInfos.GetValue(options, _ => new ConcurrentDictionary<Type, Lazy<JsonTypeInfo>>())
+                .GetOrAdd(type, static (rootType, originalOptions) => new Lazy<JsonTypeInfo>(() => ResolveConcreteRoot(rootType, originalOptions)), options).Value
+            : ResolveConcreteRoot(type, options);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Concrete contracts use derived types registered at startup and preserved by the caller.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Concrete contracts use derived types registered at startup that are safe for AOT.")]
+    static JsonTypeInfo ResolveConcreteRoot(Type type, JsonSerializerOptions options)
+    {
         var rootOptions = new JsonSerializerOptions(options);
         rootOptions.Converters.Clear();
         foreach (var converter in options.Converters.Where(_ => _ is not DerivedTypeJsonConverterFactory && !IsDerivedTypeConverter(_)))
