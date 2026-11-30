@@ -155,7 +155,7 @@ Nonempty environment variables take precedence for resource identity and export 
 
 For ASP.NET Core ingress, `OTEL_PROPAGATORS` controls which context is extracted from incoming requests: remote trace context requires `tracecontext`, and remote baggage requires `baggage`. `none` disables both, even when listed alongside other names. If the setting is unset, ASP.NET Core keeps its default behavior. An application-registered `DistributedContextPropagator` takes precedence.
 
-This ingress policy does not change outgoing `HttpClient` header injection, which uses `DistributedContextPropagator.Current` or the `SocketsHttpHandler.ActivityHeadersPropagator` configured for that handler.
+With `none`, the `DistributedContextPropagator` registered in the service collection also injects nothing, so code that resolves it for outgoing calls sends no context. The default outgoing `HttpClient` header injection is not changed: it uses `DistributedContextPropagator.Current` or the `SocketsHttpHandler.ActivityHeadersPropagator` configured for that handler.
 
 The package does not automatically install exporters other than OTLP. Invalid enabled endpoints fail setup rather than exporting to an SDK fallback address.
 
