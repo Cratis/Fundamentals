@@ -335,7 +335,7 @@ services.AddOptions<JsonSerializerOptions>()
     });
 ```
 
-The derived-type converter respects `[JsonIgnore]` and `JsonIgnoreCondition`, including `options.DefaultIgnoreCondition`.
+The derived-type converter respects `[JsonIgnore]` and `JsonIgnoreCondition`, including `options.DefaultIgnoreCondition`. On write, it requires a JSON object contract for the concrete type. If a custom converter replaces that contract, the derived-type converter rejects the value rather than writing its CLR properties.
 
 ### Frontend Configuration
 

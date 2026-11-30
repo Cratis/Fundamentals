@@ -38,7 +38,11 @@ public class DerivedTypeJsonConverterFactory(IDerivedTypes derivedTypes) : JsonC
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Concrete contracts use derived types registered at startup that are safe for AOT.")]
     internal static JsonTypeInfo GetConcreteTypeInfo(Type type, JsonSerializerOptions options)
     {
-        options.MakeReadOnly(populateMissingResolver: true);
+        if (options.TypeInfoResolver is null)
+        {
+            options.MakeReadOnly(populateMissingResolver: true);
+        }
+
         var typeInfo = options.GetTypeInfo(type);
         if (!IsDerivedTypeConverter(typeInfo.Converter))
         {
