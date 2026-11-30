@@ -42,11 +42,11 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
     {
         var document = JsonDocument.ParseValue(ref reader);
 
-        if (document.RootElement.TryGetProperty(DerivedTypeIdProperty, out var value))
+        if (TryGetDiscriminator(document.RootElement, options, out var value))
         {
             var derivedTypeId = (DerivedTypeId)value.GetString()!;
             var derivedType = _derivedTypes.GetDerivedTypeFor(typeToConvert, derivedTypeId);
-            var instance = document.Deserialize(derivedType, options);
+            var instance = document.Deserialize(DerivedTypeJsonConverterFactory.GetConcreteTypeInfo(derivedType, options));
             return (T)instance!;
         }
         return default!;
@@ -75,7 +75,7 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
                 foreach (var included in GetIncludedProperties(type, options))
                 {
                     var property = included.Property;
-                    var propertyValue = property.GetValue(value);
+                    var propertyValue = included.Get(value);
                     if (included.ShouldIgnore(value, propertyValue))
                     {
                         continue;
@@ -96,7 +96,7 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
                 writer.WriteStartObject();
                 foreach (var property in properties)
                 {
-                    writer.WritePropertyName(options?.DictionaryKeyPolicy?.ConvertName(property.Key) ?? property.Key);
+                    writer.WritePropertyName(GetWritePropertyName(property.Key, options));
                     JsonSerializer.Serialize(writer, property.Value.Value, property.Value.SerializationType, options);
                 }
                 writer.WriteEndObject();
@@ -104,76 +104,151 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
         }
     }
 
+    static bool TryGetDiscriminator(JsonElement element, JsonSerializerOptions options, out JsonElement value)
+    {
+        if (element.TryGetProperty(DerivedTypeIdProperty, out value))
+        {
+            return true;
+        }
+
+        var legacyName = options.DictionaryKeyPolicy?.ConvertName(DerivedTypeIdProperty);
+        return legacyName is not null && element.TryGetProperty(legacyName, out value);
+    }
+
+    static string GetWritePropertyName(string name, JsonSerializerOptions? options) =>
+        name == DerivedTypeIdProperty ? name : options?.DictionaryKeyPolicy?.ConvertName(name) ?? name;
+
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Derived type JSON serialization accesses well-known type properties that are preserved.")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type JSON serialization uses types registered at startup that are preserved.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Derived type JSON serialization uses types registered at startup that are safe for AOT.")]
     static IncludedProperty[] ResolveIncludedProperties(Type type, JsonSerializerOptions? options)
     {
         options ??= JsonSerializerOptions.Default;
-        var clrProperties = type.GetProperties();
-        var typeInfo = TryGetTypeInfo(type, options);
-
-        // A type with a custom converter has no property metadata; keep all public properties as before.
-        if (typeInfo is not null && typeInfo.Kind != JsonTypeInfoKind.Object)
+        var typeInfo = GetWriteTypeInfo(type, options);
+        if (typeInfo.Kind != JsonTypeInfoKind.Object)
         {
-            return [.. clrProperties.Select(_ => CreateIncludedProperty(_, null, options)).OfType<IncludedProperty>()];
+            throw new NotSupportedException($"No JSON object contract is available for '{type}'.");
         }
 
-        return [.. clrProperties.Select(_ => CreateIncludedProperty(_, typeInfo, options)).OfType<IncludedProperty>()];
-    }
-
-    /// <summary>
-    /// Without metadata (e.g. property names that collide under the options naming policy) falls back to the attributes.
-    /// </summary>
-    /// <param name="property">The CLR property.</param>
-    /// <param name="typeInfo">The JSON metadata, if available.</param>
-    /// <param name="options">The serializer options.</param>
-    /// <returns>The included property, or null when it is ignored.</returns>
-    static IncludedProperty? CreateIncludedProperty(PropertyInfo property, JsonTypeInfo? typeInfo, JsonSerializerOptions options)
-    {
-        var ignoreAttribute = property.GetCustomAttribute<JsonIgnoreAttribute>();
-        var jsonProperty = typeInfo?.Properties.FirstOrDefault(_ => _.AttributeProvider is PropertyInfo info && info.Name == property.Name && info.DeclaringType == property.DeclaringType);
-        var isIncluded = typeInfo is null ? ignoreAttribute?.Condition != JsonIgnoreCondition.Always : jsonProperty is not null;
-        if (!isIncluded)
+        if (!typeInfo.IsReadOnly)
         {
-            return null;
+            ValidateMemberContracts(typeInfo, options);
         }
 
-        var isWritable = jsonProperty is null ? property.SetMethod?.IsPublic == true : jsonProperty.Set is not null;
-        var ignoredAsReadOnly = !isWritable && IgnoredAsReadOnly(property, ignoreAttribute, options);
-        return new IncludedProperty(
-            property,
-            jsonProperty?.ShouldSerialize,
-            ignoreAttribute?.Condition ?? options.DefaultIgnoreCondition,
-            ignoredAsReadOnly);
+        return [.. type.GetProperties().Select(_ => CreateIncludedProperty(_, typeInfo, options)).OfType<IncludedProperty>()];
     }
-
-    static bool IgnoredAsReadOnly(PropertyInfo property, JsonIgnoreAttribute? ignoreAttribute, JsonSerializerOptions options) =>
-        options.IgnoreReadOnlyProperties &&
-        ignoreAttribute?.Condition != JsonIgnoreCondition.Never &&
-        !IsCollection(property.PropertyType, options);
-
-    /// <summary>
-    /// System.Text.Json keeps read-only collection properties even when IgnoreReadOnlyProperties is set.
-    /// </summary>
-    /// <param name="type">The property type.</param>
-    /// <param name="options">The serializer options.</param>
-    /// <returns>True if the type is serialized as a collection.</returns>
-    static bool IsCollection(Type type, JsonSerializerOptions options) =>
-        TryGetTypeInfo(type, options)?.Kind is JsonTypeInfoKind.Enumerable or JsonTypeInfoKind.Dictionary;
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type JSON serialization uses types registered at startup that are preserved.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Derived type JSON serialization uses types registered at startup that are safe for AOT.")]
-    static JsonTypeInfo? TryGetTypeInfo(Type type, JsonSerializerOptions options)
+    static JsonTypeInfo GetWriteTypeInfo(Type type, JsonSerializerOptions options)
     {
-        try
+        if (options.TypeInfoResolver is null)
         {
-            return options.GetTypeInfo(type);
+            options.MakeReadOnly(populateMissingResolver: true);
         }
-        catch (InvalidOperationException)
+
+        if (options.TypeInfoResolver is not DefaultJsonTypeInfoResolver { Modifiers.Count: 0 } resolver ||
+            resolver.GetType() != typeof(DefaultJsonTypeInfoResolver))
+        {
+            return DerivedTypeJsonConverterFactory.GetConcreteTypeInfo(type, options);
+        }
+
+        // Probe only the root before STJ configures members or binds constructor parameters.
+        var namingPolicy = options.PropertyNamingPolicy is { } configuredPolicy ? new RootWriteNamingPolicy(configuredPolicy, GetWriteMetadataNamePrefix(type)) : null;
+        var writeMetadata = DerivedTypeJsonConverterFactory.GetConcreteTypeInfo(type, new JsonSerializerOptions(options)
+        {
+            PropertyNamingPolicy = namingPolicy,
+            PropertyNameCaseInsensitive = false
+        });
+
+        return HasRootCollision(writeMetadata, options.PropertyNameCaseInsensitive, namingPolicy)
+            ? writeMetadata
+            : DerivedTypeJsonConverterFactory.GetConcreteTypeInfo(type, options);
+    }
+
+    static bool HasRootCollision(JsonTypeInfo typeInfo, bool ignoreCase, RootWriteNamingPolicy? namingPolicy)
+    {
+        var names = new HashSet<string>(ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var parameterPositions = new HashSet<int>();
+        foreach (var property in typeInfo.Properties)
+        {
+            var name = namingPolicy?.GetConfiguredName(property.Name) ?? property.Name;
+            if (!names.Add(name) || (property.AssociatedParameter is { } parameter && !parameterPositions.Add(parameter.Position)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type members use serializer contracts for types preserved by the caller.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Derived type members use serializer contracts supported by the caller.")]
+    static void ValidateMemberContracts(JsonTypeInfo typeInfo, JsonSerializerOptions options)
+    {
+        // Mutable root metadata does not configure its members. Resolve them using the caller's
+        // options; selecting a runtime type for output must not bypass a failing member contract.
+        foreach (var member in typeInfo.Properties.Where(_ => _.Get is not null || _.Set is not null))
+        {
+            _ = options.GetTypeInfo(member.PropertyType);
+            if (member.CustomConverter is JsonConverterFactory factory)
+            {
+                _ = factory.CreateConverter(member.PropertyType, options);
+            }
+        }
+    }
+
+    static IncludedProperty? CreateIncludedProperty(PropertyInfo property, JsonTypeInfo typeInfo, JsonSerializerOptions options)
+    {
+        var ignoreAttribute = property.GetCustomAttribute<JsonIgnoreAttribute>(inherit: false);
+        if (ignoreAttribute?.Condition is JsonIgnoreCondition.Always or JsonIgnoreCondition.WhenWriting)
         {
             return null;
         }
+
+        var jsonProperty = typeInfo.Properties.FirstOrDefault(_ => _.AttributeProvider is PropertyInfo info && info.Name == property.Name && info.DeclaringType == property.DeclaringType);
+        if (jsonProperty?.Get is null)
+        {
+            return null;
+        }
+
+        if (IgnoredAsReadOnly(jsonProperty, ignoreAttribute, options))
+        {
+            return null;
+        }
+
+        return new IncludedProperty(property, jsonProperty.Get, jsonProperty.ShouldSerialize, ignoreAttribute?.Condition ?? options.DefaultIgnoreCondition);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type members use serializer contracts for types preserved by the caller.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Derived type members use serializer contracts supported by the caller.")]
+    static bool IgnoredAsReadOnly(JsonPropertyInfo property, JsonIgnoreAttribute? ignoreAttribute, JsonSerializerOptions options)
+    {
+        if (!options.IgnoreReadOnlyProperties || property.Set is not null || ignoreAttribute?.Condition == JsonIgnoreCondition.Never)
+        {
+            return false;
+        }
+
+        return options.GetTypeInfo(property.PropertyType).Kind is not (JsonTypeInfoKind.Enumerable or JsonTypeInfoKind.Dictionary);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Derived type JSON serialization accesses members of registered types that are preserved.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Derived type JSON serialization accesses members of registered base types that are preserved.")]
+    static string GetWriteMetadataNamePrefix(Type type)
+    {
+        // Keep projected CLR names in a separate namespace from explicit JSON aliases.
+        var prefixLength = 1;
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            var aliases = current.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Select(_ => _.GetCustomAttribute<JsonPropertyNameAttribute>(inherit: false)?.Name).OfType<string>();
+            foreach (var alias in aliases)
+            {
+                prefixLength = Math.Max(prefixLength, alias.Length - alias.TrimStart('_').Length + 1);
+            }
+        }
+
+        return new string('_', prefixLength);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type JSON serialization uses types registered at startup that are preserved.")]
@@ -210,12 +285,20 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
              ((candidate.GetGenericTypeDefinition() == typeof(IDictionary<,>) || candidate.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>)) && HasDeclaredFamily(candidate.GetGenericArguments()[1], visitedTypes, depth + 1))));
     }
 
-    sealed record IncludedProperty(PropertyInfo Property, Func<object, object?, bool>? ShouldSerialize, JsonIgnoreCondition Condition, bool IsReadOnly)
+    sealed class RootWriteNamingPolicy(JsonNamingPolicy configuredPolicy, string prefix) : JsonNamingPolicy
+    {
+        public override string ConvertName(string name) => prefix + name;
+
+        public string GetConfiguredName(string name) => name.StartsWith(prefix, StringComparison.Ordinal)
+            ? configuredPolicy.ConvertName(name[prefix.Length..]) ?? throw new InvalidOperationException("The JSON naming policy returned a null property name.")
+            : name;
+    }
+
+    sealed record IncludedProperty(PropertyInfo Property, Func<object, object?> Get, Func<object, object?, bool>? ShouldSerialize, JsonIgnoreCondition Condition)
     {
         readonly object? _defaultValue = CreateDefault(Property.PropertyType);
 
         public bool ShouldIgnore(object instance, object? propertyValue) =>
-            IsReadOnly ||
             (ShouldSerialize is not null && !ShouldSerialize(instance, propertyValue)) ||
             IgnoredByCondition(propertyValue);
 
