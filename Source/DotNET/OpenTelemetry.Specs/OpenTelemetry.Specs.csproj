@@ -16,6 +16,7 @@
     <ItemGroup>
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <ProjectReference Include="../OpenTelemetry/OpenTelemetry.csproj" />
+        <PackageReference Include="Microsoft.AspNetCore.TestHost" />
         <PackageReference Include="Microsoft.Extensions.Hosting" />
     </ItemGroup>
 </Project>

@@ -18,7 +18,7 @@ public class when_serializing_with_dictionary_key_policy : given.a_set_of_derive
 
     void Because() => result = JsonSerializer.Serialize(input, options);
 
-    [Fact] void should_apply_the_policy_to_camel_case_names_and_identifiers() => result.ShouldEqual("{\"key_child\":{\"key_someValue\":\"nested\",\"key__derivedTypeId\":\"child\"},\"key__derivedTypeId\":\"parent\"}");
+    [Fact] void should_apply_the_policy_to_camel_case_names_but_not_identifiers() => result.ShouldEqual("{\"key_child\":{\"key_someValue\":\"nested\",\"_derivedTypeId\":\"child\"},\"_derivedTypeId\":\"parent\"}");
 
     sealed class PrefixNamingPolicy : JsonNamingPolicy
     {

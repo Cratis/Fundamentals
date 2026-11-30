@@ -59,6 +59,8 @@ internal sealed partial class GenerationPatternParser(string pattern)
         return tokens;
     }
 
+    static bool IsRepeatBound(ReadOnlySpan<char> bound) => !bound.IsEmpty && !bound.ContainsAnyExceptInRange('0', '9');
+
     GenerationPatternToken Token()
     {
         var character = pattern[_offset++];
@@ -122,19 +124,7 @@ internal sealed partial class GenerationPatternParser(string pattern)
             Fail("unclosed repeat");
         }
 
-        var parts = pattern[_offset..end].Split(',');
-        if (parts.Length is < 1 or > 2 || parts.Any(part => part.Length == 0 || part.Any(character => !char.IsAsciiDigit(character))))
-        {
-            Fail("malformed repeat; use {n} or {m,n}");
-        }
-
-        var validMinimum = int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var minimum);
-        var validMaximum = int.TryParse(parts[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var maximum);
-        if (!validMinimum || !validMaximum)
-        {
-            Fail("repeat bound exceeds 64");
-        }
-
+        var (minimum, maximum) = ReadRepeatBounds(pattern.AsSpan(_offset, end - _offset));
         if (minimum < 1)
         {
             Fail("repeat minimum must be at least 1");
@@ -153,6 +143,26 @@ internal sealed partial class GenerationPatternParser(string pattern)
         _offset = end + 1;
 
         return token with { Minimum = minimum, Maximum = maximum };
+    }
+
+    (int Minimum, int Maximum) ReadRepeatBounds(ReadOnlySpan<char> bounds)
+    {
+        var separator = bounds.IndexOf(',');
+        var lower = separator < 0 ? bounds : bounds[..separator];
+        var upper = separator < 0 ? bounds : bounds[(separator + 1)..];
+        if (!IsRepeatBound(lower) || !IsRepeatBound(upper))
+        {
+            Fail("malformed repeat; use {n} or {m,n}");
+        }
+
+        var validMinimum = int.TryParse(lower, NumberStyles.None, CultureInfo.InvariantCulture, out var minimum);
+        var validMaximum = int.TryParse(upper, NumberStyles.None, CultureInfo.InvariantCulture, out var maximum);
+        if (!validMinimum || !validMaximum)
+        {
+            Fail("repeat bound exceeds 64");
+        }
+
+        return (minimum, maximum);
     }
 
     char Escape(string allowed)
