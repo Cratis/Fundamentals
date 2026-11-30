@@ -5,8 +5,11 @@ namespace Cratis.Concepts;
 
 public static partial class GenerateValue
 {
+    const int SupportCacheWeightBudget = 8 * 1024 * 1024;
+
     static readonly GenerationCache<(string Pattern, Checksum Checksum), GenerationPattern> _patterns = new();
-    static readonly GenerationCache<(string Pattern, Checksum Checksum, DateOnly? Date), GenerationPatternSupport> _supports = new();
+    static readonly GenerationCache<(string Pattern, Checksum Checksum, DateOnly? Date), GenerationPatternSupport> _supports =
+        new(support => support.RetainedWeight, SupportCacheWeightBudget, SupportCacheWeightBudget / 16);
 
     /// <summary>
     /// Creates a uniformly selected distinct string from a finite printable-ASCII pattern.
