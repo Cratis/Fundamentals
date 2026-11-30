@@ -62,13 +62,15 @@ static class OpenTelemetryPropagation
         var names = EnabledNames(configured);
         var traceContext = names.Contains("tracecontext", StringComparer.OrdinalIgnoreCase);
         var baggage = names.Contains("baggage", StringComparer.OrdinalIgnoreCase);
-        return traceContext && baggage ? fallback : new IngressContextPropagator(fallback, traceContext, baggage);
+        var inject = !IsTurnedOff(configured);
+        return traceContext && baggage ? fallback : new IngressContextPropagator(fallback, traceContext, baggage, inject);
     }
+
+    static bool IsTurnedOff(string configured) => configured.Split(',', StringSplitOptions.TrimEntries).Contains("none", StringComparer.OrdinalIgnoreCase);
 
     static string[] EnabledNames(string configured)
     {
-        var names = configured.Split(',', StringSplitOptions.TrimEntries);
-        return names.Contains("none", StringComparer.OrdinalIgnoreCase) ? [] : [.. names.Distinct(StringComparer.OrdinalIgnoreCase)];
+        return IsTurnedOff(configured) ? [] : [.. configured.Split(',', StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
     static TextMapPropagator? Create(string name) => name.ToLowerInvariant() switch

@@ -107,6 +107,28 @@ public class when_receiving_remote_trace_context : given.a_configured_environmen
         await AssertIngress(host, host.GetTestServer, traceContext: false, baggage);
     }
 
+    [Theory]
+    [InlineData("none", false)]
+    [InlineData("tracecontext,none", false)]
+    [InlineData("baggage", true)]
+    [InlineData("b3", true)]
+    async Task should_inject_through_the_host_propagator_only_when_propagation_is_on(string propagators, bool inject)
+    {
+        Environment.SetEnvironmentVariable("OTEL_PROPAGATORS", propagators);
+        var builder = CreateWebBuilder();
+        builder.AddCratisOpenTelemetry();
+        await using var app = builder.Build();
+        var propagator = app.Services.GetRequiredService<DistributedContextPropagator>();
+
+        using var activity = new Activity("outbound").SetIdFormat(ActivityIdFormat.W3C).Start();
+        activity.AddBaggage("request-origin", "local");
+        var headers = new Dictionary<string, string>();
+        propagator.Inject(activity, headers, (carrier, name, value) => ((Dictionary<string, string>)carrier!)[name] = value);
+
+        (headers.Count > 0).ShouldEqual(inject);
+        (propagator.Fields.Count > 0).ShouldEqual(inject);
+    }
+
     static WebApplicationBuilder CreateWebBuilder()
     {
         var builder = WebApplication.CreateBuilder();
