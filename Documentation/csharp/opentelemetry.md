@@ -153,6 +153,10 @@ Nonempty environment variables take precedence for resource identity and export 
 | `OTEL_PROPAGATORS` | Comma-separated `tracecontext` and `baggage` (the default), or `none`; other names are not installed |
 | `OTEL_METRIC_EXPORT_INTERVAL` | SDK metric export interval in milliseconds |
 
+For ASP.NET Core ingress, `OTEL_PROPAGATORS` controls which context is extracted from incoming requests: remote trace context requires `tracecontext`, and remote baggage requires `baggage`. `none` disables both, even when listed alongside other names. If the setting is unset, ASP.NET Core keeps its default behavior. An application-registered `DistributedContextPropagator` takes precedence.
+
+With `none`, the `DistributedContextPropagator` registered in the service collection also injects nothing, so code that resolves it for outgoing calls sends no context. The default outgoing `HttpClient` header injection is not changed: it uses `DistributedContextPropagator.Current` or the `SocketsHttpHandler.ActivityHeadersPropagator` configured for that handler.
+
 The package does not automatically install exporters other than OTLP. Invalid enabled endpoints fail setup rather than exporting to an SDK fallback address.
 
 `traceidratio` and `parentbased_traceidratio` require `OTEL_TRACES_SAMPLER_ARG` to be a number in the inclusive range `[0, 1]`, using a decimal point. Missing, non-numeric, non-finite, and out-of-range values fail startup with `InvalidOpenTelemetrySamplerArgument`. Its message names `OTEL_TRACES_SAMPLER_ARG` and the invalid value (`<missing>` when absent). There is no fallback ratio. For example, set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG=0.1` to sample 10% of root traces while preserving the parent's sampling decision.

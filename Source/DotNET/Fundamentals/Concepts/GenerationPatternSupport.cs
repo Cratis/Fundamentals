@@ -32,8 +32,18 @@ internal sealed class GenerationPatternSupport
         budget ??= new(pattern.Text);
         var conditioned = pattern.Checksum == Checksum.Mod11;
         var automaton = new GenerationPatternAutomaton(pattern, date, conditioned, budget);
-        _start = new GenerationCompletionCounts(automaton, conditioned, budget).Build((automaton.Start, 0, 0));
+        var completions = new GenerationCompletionCounts(automaton, conditioned, budget);
+        _start = completions.Build((automaton.Start, 0, 0));
+
+        // Include the cache entry, source text and token data retained with the graph.
+        RetainedWeight = completions.RetainedWeight + 256 + (2 * pattern.Text.Length) +
+            pattern.Tokens.Sum(token => 128 + (2 * token.Characters.Length));
     }
+
+    /// <summary>
+    /// Gets the estimated retained bytes of this cache entry.
+    /// </summary>
+    internal int RetainedWeight { get; }
 
     /// <summary>
     /// Gets the exact number of distinct admissible strings.

@@ -14,6 +14,11 @@ internal sealed class GenerationCompletionCounts(GenerationPatternAutomaton auto
     readonly Dictionary<(int State, int Residue, int Phase), GenerationCompletion> _completions = [];
 
     /// <summary>
+    /// Gets the estimated retained bytes of the built graph, counting each shared node once.
+    /// </summary>
+    internal int RetainedWeight { get; private set; }
+
+    /// <summary>
     /// Builds the completion graph rooted at a DFA/product state.
     /// </summary>
     /// <param name="state">The DFA state, weighted residue and digit phase.</param>
@@ -52,6 +57,8 @@ internal sealed class GenerationCompletionCounts(GenerationPatternAutomaton auto
             completion.Count += next.Count;
         }
 
+        // Include the node, its branch list and backing capacity, and the exact count's magnitude.
+        RetainedWeight += 128 + (16 * completion.Branches.Capacity) + completion.Count.GetByteCount(isUnsigned: true);
         return completion;
     }
 }

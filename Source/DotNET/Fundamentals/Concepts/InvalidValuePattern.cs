@@ -8,4 +8,4 @@ namespace Cratis.Concepts;
 /// </summary>
 /// <param name="pattern">The invalid pattern.</param>
 /// <param name="reason">The reason it cannot be used.</param>
-public class InvalidValuePattern(string? pattern, string reason) : Exception($"Invalid value pattern '{pattern}': {reason}");
+public class InvalidValuePattern(string? pattern, string reason) : Exception($"Invalid value pattern '{GenerationPattern.DiagnosticExcerpt(pattern)}': {reason}");
