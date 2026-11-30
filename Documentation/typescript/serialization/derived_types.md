@@ -29,7 +29,7 @@ When a decorated class is evaluated, `@derivedType` registers it against every b
 
 Interfaces have no runtime constructor. For an interface-shaped field, provide the implementations explicitly in `field.derivatives`, as the payment example below does. Alternatively, pass a concrete `targetType` constructor to `@derivedType` and use that constructor as the field's runtime type.
 
-If no candidate matches `_derivedTypeId`, the reader falls back to the field's declared constructor. It preserves the identifier on the resulting instance, but does not reconstruct an unknown implementation. Root calls such as `deserialize(BaseClass, json)` also use the supplied constructor; derived-type selection happens when reading declared fields.
+The reader matches `_derivedTypeId` as an exact string, without converting other JSON values to strings. If no candidate matches, it falls back to the field's declared constructor. It preserves the identifier on the resulting instance, but does not reconstruct an unknown implementation. Root calls such as `deserialize(BaseClass, json)` also use the supplied constructor; derived-type selection happens when reading declared fields.
 
 ### Decorator-Based Configuration
 
@@ -37,7 +37,7 @@ Use `@derivedType` on the class and `@field` on the values you need to read back
 
 ## Uniqueness Requirements
 
-Give every candidate for a field a distinct identifier. The TypeScript reader selects the first candidate with a matching ID; it does not reject duplicate registrations. The .NET `DerivedTypes` registry rejects duplicate identifiers across its discovered types, so keep identifiers unique across the types you exchange with that backend.
+Give every candidate for a field a distinct identifier. TypeScript rejects registrations that give two types the same identifier under a shared base. The .NET `DerivedTypes` registry rejects duplicate identifiers across its discovered types, so keep identifiers unique across the types you exchange with that backend.
 
 Short, descriptive strings make payloads easier to inspect. These excerpts assume the `IPaymentMethod` interface defined in the usage section:
 

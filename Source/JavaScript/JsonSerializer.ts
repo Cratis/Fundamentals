@@ -187,7 +187,7 @@ const deserializeValueFromField = (field: Field, value: any) => {
     if (value[JsonSerializer.DerivedTypeIdProperty]) {
         const derivedTypeId = value[JsonSerializer.DerivedTypeIdProperty];
         const candidates = [...field.derivatives, ...DerivedType.getDerivedTypesFor(field.type)];
-        type = candidates.find(_ => DerivedType.get(_) == derivedTypeId) || type;
+        type = candidates.find(_ => DerivedType.get(_) === derivedTypeId) || type;
     }
 
     return JsonSerializer.deserialize(type, JSON.stringify(value));
