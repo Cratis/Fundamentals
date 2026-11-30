@@ -37,7 +37,7 @@ Use `@derivedType` on the class and `@field` on the values you need to read back
 
 ## Uniqueness Requirements
 
-Give every candidate for a field a distinct identifier. TypeScript rejects registrations that give two types the same identifier under a shared base. The .NET `DerivedTypes` registry rejects duplicate identifiers across its discovered types, so keep identifiers unique across the types you exchange with that backend.
+Give every candidate for a field a distinct identifier. TypeScript rejects registrations that give classes with different names the same identifier under a shared base. If both the class name and identifier match, the new constructor replaces the old one in all its registered bases, allowing module reloads. The .NET `DerivedTypes` registry rejects duplicate identifiers across its discovered types, so keep identifiers unique across the types you exchange with that backend.
 
 Short, descriptive strings make payloads easier to inspect. These excerpts assume the `IPaymentMethod` interface defined in the usage section:
 
