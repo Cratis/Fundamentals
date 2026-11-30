@@ -142,8 +142,7 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
             return DerivedTypeJsonConverterFactory.GetConcreteTypeInfo(type, options);
         }
         catch (InvalidOperationException) when (options.TypeInfoResolver is DefaultJsonTypeInfoResolver { Modifiers.Count: 0 } resolver &&
-                                                resolver.GetType() == typeof(DefaultJsonTypeInfoResolver) &&
-                                                (options.PropertyNamingPolicy is not null || options.PropertyNameCaseInsensitive))
+                                                resolver.GetType() == typeof(DefaultJsonTypeInfoResolver))
         {
             // Resolve write metadata without imposing the read-side naming and constructor binding rules.
             return DerivedTypeJsonConverterFactory.GetConcreteTypeInfo(type, new JsonSerializerOptions(options)
@@ -156,7 +155,7 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
 
     static IncludedProperty? CreateIncludedProperty(PropertyInfo property, JsonTypeInfo typeInfo, JsonSerializerOptions options)
     {
-        var ignoreAttribute = property.GetCustomAttribute<JsonIgnoreAttribute>();
+        var ignoreAttribute = property.GetCustomAttribute<JsonIgnoreAttribute>(inherit: false);
         if (ignoreAttribute?.Condition is JsonIgnoreCondition.Always or JsonIgnoreCondition.WhenWriting)
         {
             return null;

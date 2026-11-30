@@ -7,14 +7,22 @@ namespace Cratis.Serialization.for_DerivedTypeJsonConverter;
 
 public class when_serializing_properties_with_the_same_camel_case_name : given.a_set_of_derived_type_families
 {
-    IParent input;
-    string result;
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    void should_keep_each_keys_first_position_with_its_last_value(bool usePlainOptions)
+    {
+        var serializerOptions = options;
+        if (usePlainOptions)
+        {
+            serializerOptions = new JsonSerializerOptions { Converters = { options.Converters.Single() } };
+        }
 
-    void Establish() => input = new ParentWithDuplicateNames("first", "second", "last", "final");
+        IParent input = new ParentWithDuplicateNames("first", "second", "last", "final");
+        var result = JsonSerializer.Serialize(input, serializerOptions);
 
-    void Because() => result = JsonSerializer.Serialize(input, options);
-
-    [Fact] void should_keep_each_keys_first_position_with_its_last_value() => result.ShouldEqual("{\"foo\":\"last\",\"bar\":\"final\",\"_derivedTypeId\":\"parent\"}");
+        result.ShouldEqual("{\"foo\":\"last\",\"bar\":\"final\",\"_derivedTypeId\":\"parent\"}");
+    }
 
     [DerivedType("parent")]
     record ParentWithDuplicateNames(string Foo, string Bar, string foo, string bar) : IParent;
