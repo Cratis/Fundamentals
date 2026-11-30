@@ -47,7 +47,7 @@ public static class OpenTelemetryExtensions
     {
         static IConfiguration ResolveConfiguration(IServiceProvider provider) => provider.GetRequiredService<IConfiguration>();
 
-        OpenTelemetryPropagation.ConfigureHost(builder.Services, provider => OpenTelemetryPropagation.IsDisabled(Read(ResolveConfiguration(provider), "OTEL_PROPAGATORS")));
+        ConfigureHostPropagation(builder.Services, ResolveConfiguration);
         return WithCratis(builder, ResolveConfiguration, configure);
     }
 
@@ -62,11 +62,7 @@ public static class OpenTelemetryExtensions
     /// <exception cref="InvalidMetricPolicy">A metric policy setting is invalid.</exception>
     public static OpenTelemetryBuilder WithCratis(this OpenTelemetryBuilder builder, IConfiguration configuration, Action<CratisOpenTelemetryOptions>? configure = null)
     {
-        if (OpenTelemetryPropagation.IsDisabled(Read(configuration, "OTEL_PROPAGATORS")))
-        {
-            OpenTelemetryPropagation.ConfigureHost(builder.Services, _ => true);
-        }
-
+        ConfigureHostPropagation(builder.Services, _ => configuration);
         if (IsDisabled(configuration))
         {
             // Register every provider before wrapping its factory so later SDK calls
@@ -182,6 +178,9 @@ public static class OpenTelemetryExtensions
             }
         });
     }
+
+    static void ConfigureHostPropagation(IServiceCollection services, Func<IServiceProvider, IConfiguration> resolveConfiguration) =>
+        OpenTelemetryPropagation.ConfigureHost(services, provider => Read(resolveConfiguration(provider), "OTEL_PROPAGATORS"));
 
     static void ConfigureTracePolicy(TracerProviderBuilder tracing, IConfiguration configuration)
     {

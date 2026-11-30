@@ -24,32 +24,22 @@ static class OpenTelemetryPropagation
             return;
         }
 
-        var names = Names(configured);
-        var propagators = names.Contains("none", StringComparer.OrdinalIgnoreCase) ? [] : names.Select(Create).OfType<TextMapPropagator>().ToArray();
+        var propagators = EnabledNames(configured).Select(Create).OfType<TextMapPropagator>().ToArray();
         Sdk.SetDefaultTextMapPropagator(new CompositeTextMapPropagator(propagators));
     }
-
-    /// <summary>
-    /// Determines whether the configured names disable propagation.
-    /// </summary>
-    /// <param name="configured">The configured names.</param>
-    /// <returns>Whether the list includes the name none.</returns>
-    internal static bool IsDisabled(string? configured) => configured is not null && Names(configured).Contains("none", StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Configures the framework propagator without replacing an application registration.
     /// </summary>
     /// <param name="services">The host service registrations.</param>
-    /// <param name="isDisabled">Resolves the host's propagation policy.</param>
-    internal static void ConfigureHost(IServiceCollection services, Func<IServiceProvider, bool> isDisabled)
+    /// <param name="readConfiguration">Reads the configured names when the host resolves its propagator.</param>
+    internal static void ConfigureHost(IServiceCollection services, Func<IServiceProvider, string?> readConfiguration)
     {
         var serviceType = typeof(DistributedContextPropagator);
         var registrations = services.Where(service => service.ServiceType == serviceType && !service.IsKeyedService).ToArray();
         if (registrations.Length == 0)
         {
-            services.AddSingleton<DistributedContextPropagator>(provider => isDisabled(provider)
-                ? new DisabledDistributedContextPropagator()
-                : DistributedContextPropagator.Current);
+            services.AddSingleton(provider => ForIngress(readConfiguration(provider), DistributedContextPropagator.Current));
             return;
         }
 
@@ -58,13 +48,28 @@ static class OpenTelemetryPropagation
         var frameworkDefault = DistributedContextPropagator.CreateDefaultPropagator();
         if (registrations.Length == 1 && ReferenceEquals(registrations[0].ImplementationInstance, frameworkDefault))
         {
-            services[services.IndexOf(registrations[0])] = ServiceDescriptor.Singleton<DistributedContextPropagator>(provider => isDisabled(provider)
-                ? new DisabledDistributedContextPropagator()
-                : frameworkDefault);
+            services[services.IndexOf(registrations[0])] = ServiceDescriptor.Singleton(provider => ForIngress(readConfiguration(provider), frameworkDefault));
         }
     }
 
-    static IEnumerable<string> Names(string configured) => configured.Split(',').Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase);
+    static DistributedContextPropagator ForIngress(string? configured, DistributedContextPropagator fallback)
+    {
+        if (configured is null)
+        {
+            return fallback;
+        }
+
+        var names = EnabledNames(configured);
+        var traceContext = names.Contains("tracecontext", StringComparer.OrdinalIgnoreCase);
+        var baggage = names.Contains("baggage", StringComparer.OrdinalIgnoreCase);
+        return traceContext && baggage ? fallback : new IngressContextPropagator(fallback, traceContext, baggage);
+    }
+
+    static string[] EnabledNames(string configured)
+    {
+        var names = configured.Split(',', StringSplitOptions.TrimEntries);
+        return names.Contains("none", StringComparer.OrdinalIgnoreCase) ? [] : [.. names.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
 
     static TextMapPropagator? Create(string name) => name.ToLowerInvariant() switch
     {

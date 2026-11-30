@@ -150,8 +150,12 @@ Nonempty environment variables take precedence for resource identity and export 
 | `OTEL_{TRACES,METRICS,LOGS}_EXPORTER` | `none` disables export for that signal; `otlp` selects OTLP |
 | `OTEL_SDK_DISABLED` | `true` turns off every OpenTelemetry provider in the service collection, including providers added after `WithCratis()`; they become no-op providers |
 | `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | Sampling; defaults to `parentbased_always_on`; standard settings win over application callbacks |
-| `OTEL_PROPAGATORS` | Comma-separated `tracecontext` and `baggage` (the default), or `none`; other names are not installed. With `none`, ASP.NET Core also ignores incoming trace context and baggage unless the application registered its own distributed context propagator. |
+| `OTEL_PROPAGATORS` | Comma-separated `tracecontext` and `baggage` (the default), or `none`; other names are not installed |
 | `OTEL_METRIC_EXPORT_INTERVAL` | SDK metric export interval in milliseconds |
+
+For ASP.NET Core ingress, `OTEL_PROPAGATORS` controls which context is extracted from incoming requests: remote trace context requires `tracecontext`, and remote baggage requires `baggage`. `none` disables both, even when listed alongside other names. If the setting is unset, ASP.NET Core keeps its default behavior. An application-registered `DistributedContextPropagator` takes precedence.
+
+This ingress policy does not change outgoing `HttpClient` header injection, which uses `DistributedContextPropagator.Current` or the `SocketsHttpHandler.ActivityHeadersPropagator` configured for that handler.
 
 The package does not automatically install exporters other than OTLP. Invalid enabled endpoints fail setup rather than exporting to an SDK fallback address.
 
