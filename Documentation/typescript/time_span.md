@@ -61,7 +61,7 @@ Use aggregate values for duration comparisons: `totalHours` includes whole days,
 
 These public fields are writable independently. Assigning a new `hours` value does not recalculate `ticks` or `totalHours`, and `toString()` formats from `ticks`. To represent a changed duration consistently, parse the new duration string rather than treating component assignment as arithmetic.
 
-Ticks and totals use JavaScript numbers, so very large intervals need not retain exact integer tick precision. Accepting seven fractional digits in the input does not remove that number-precision limit.
+The public `ticks` and total values use JavaScript numbers and can round very large intervals. A parsed `TimeSpan` keeps its original tick precision when formatting or serializing, including .NET's minimum and maximum values.
 
 ## See also
 
