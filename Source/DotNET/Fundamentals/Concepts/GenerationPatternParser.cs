@@ -122,14 +122,17 @@ internal sealed partial class GenerationPatternParser(string pattern)
             Fail("unclosed repeat");
         }
 
-        var parts = pattern[_offset..end].Split(',');
-        if (parts.Length is < 1 or > 2 || parts.Any(part => part.Length == 0 || part.Any(character => !char.IsAsciiDigit(character))))
+        var bounds = pattern.AsSpan(_offset, end - _offset);
+        var separator = bounds.IndexOf(',');
+        var lower = separator < 0 ? bounds : bounds[..separator];
+        var upper = separator < 0 ? bounds : bounds[(separator + 1)..];
+        if (lower.IsEmpty || upper.IsEmpty || lower.ContainsAnyExceptInRange('0', '9') || upper.ContainsAnyExceptInRange('0', '9'))
         {
             Fail("malformed repeat; use {n} or {m,n}");
         }
 
-        var validMinimum = int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var minimum);
-        var validMaximum = int.TryParse(parts[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var maximum);
+        var validMinimum = int.TryParse(lower, NumberStyles.None, CultureInfo.InvariantCulture, out var minimum);
+        var validMaximum = int.TryParse(upper, NumberStyles.None, CultureInfo.InvariantCulture, out var maximum);
         if (!validMinimum || !validMaximum)
         {
             Fail("repeat bound exceeds 64");

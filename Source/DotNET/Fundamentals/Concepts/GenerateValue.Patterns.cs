@@ -11,7 +11,7 @@ public static partial class GenerateValue
     /// <summary>
     /// Creates a uniformly selected distinct string from a finite printable-ASCII pattern.
     /// </summary>
-    /// <param name="pattern">The pattern containing at least one random token.</param>
+    /// <param name="pattern">The pattern containing at least one random token and at most 32,768 source characters.</param>
     /// <param name="checksum">Optional check digits appended over all payload digits.</param>
     /// <returns>A uniformly sampled admissible value, including any check digits.</returns>
     /// <exception cref="InvalidValuePattern">The pattern is invalid or exceeds a construction budget.</exception>
@@ -23,7 +23,7 @@ public static partial class GenerateValue
     /// <summary>
     /// Creates a uniformly selected distinct string with date segments fixed to the operation's UTC date.
     /// </summary>
-    /// <param name="pattern">The pattern containing at least one random token.</param>
+    /// <param name="pattern">The pattern containing at least one random token and at most 32,768 source characters.</param>
     /// <param name="context">The operation's captured time and tenant; the tenant does not affect this strategy.</param>
     /// <param name="checksum">Optional check digits appended over all payload digits.</param>
     /// <returns>A uniformly sampled admissible value, including any check digits.</returns>
@@ -53,6 +53,7 @@ public static partial class GenerateValue
 
     static string SamplePattern(string pattern, DateOnly? date, Checksum checksum)
     {
+        GenerationPattern.ValidateSourceLength(pattern);
         var parsed = _patterns.Get((pattern, checksum), key => GenerationPattern.Parse(key.Pattern, key.Checksum));
         if (parsed.HasDates && date is null)
         {

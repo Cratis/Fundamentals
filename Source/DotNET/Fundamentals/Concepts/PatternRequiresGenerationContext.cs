@@ -7,4 +7,4 @@ namespace Cratis.Concepts;
 /// The exception that is thrown when a pattern with date segments is generated without a context.
 /// </summary>
 /// <param name="pattern">The pattern requiring a captured time.</param>
-public class PatternRequiresGenerationContext(string pattern) : Exception($"Value pattern '{pattern}' requires a generation context for its UTC date segments.");
+public class PatternRequiresGenerationContext(string pattern) : Exception($"Value pattern '{GenerationPattern.DiagnosticExcerpt(pattern)}' requires a generation context for its UTC date segments.");
