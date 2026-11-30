@@ -20,6 +20,8 @@ env:
 permissions:
   issues: write
   contents: write
+  # Lets the release action verify pull request descriptions at merge time before closing issues.
+  pull-requests: read
 
 on:
   workflow_dispatch:
