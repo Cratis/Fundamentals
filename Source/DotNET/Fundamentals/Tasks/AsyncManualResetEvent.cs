@@ -32,7 +32,7 @@ public sealed class AsyncManualResetEvent
         {
             var tcs = _tcs;
             if (!tcs.Task.IsCompleted ||
-                Interlocked.CompareExchange(ref _tcs, new TaskCompletionSource<bool>(), tcs) == tcs)
+                Interlocked.CompareExchange(ref _tcs, new(TaskCreationOptions.RunContinuationsAsynchronously), tcs) == tcs)
             {
                 return;
             }
