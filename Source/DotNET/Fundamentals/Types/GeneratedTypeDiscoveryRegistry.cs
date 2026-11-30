@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 
 namespace Cratis.Types;
 
@@ -64,11 +65,12 @@ public static class GeneratedTypeDiscoveryRegistry
     /// declares it. Under JIT, a module constructor runs only when the runtime first needs that assembly -
     /// which for a referenced assembly nothing has touched yet is never.
     /// <see cref="Assembly.Load(AssemblyName)"/> does not run one either. So this walks the reference
-    /// closure from the loaded assemblies and the entry assembly, loads what is missing, and runs each
-    /// module constructor explicitly. An assembly that cannot be loaded is skipped rather than thrown
-    /// on: the closure of a real application names assemblies that are genuinely absent at runtime. A
-    /// module initializer that itself throws is not swallowed - it propagates, and because the runtime
-    /// caches a failed type initialization, every later call throws the same way.
+    /// closure from the loaded assemblies and the entry assembly, resolves references in the requesting
+    /// assembly's load context, and runs each module constructor explicitly. An assembly that cannot
+    /// be loaded is skipped rather than thrown on: the closure of a real application names assemblies
+    /// that are genuinely absent at runtime. A module initializer that itself throws is not swallowed -
+    /// it propagates, and because the runtime caches a failed type initialization, every later call throws
+    /// the same way.
     /// </para>
     /// <para>
     /// NativeAOT runs all compiled module initializers before Main, so after startup the registry is complete
@@ -128,25 +130,15 @@ public static class GeneratedTypeDiscoveryRegistry
     /// <remarks>
     /// The walk is incremental. An assembly a previous walk processed had its whole reference closure loaded
     /// and processed by that walk, so only what is new since then - an assembly loaded by the application, a
-    /// late-loaded plugin, a dynamic or collectible assembly a library emitted - is walked from. Starting over
-    /// from every loaded assembly on each call made a walk cost the size of the whole closure, and with every
-    /// name resolved by asking each loaded assembly for its <see cref="AssemblyName"/> the cost of one walk grew
-    /// with the square of it. A process that emits an assembly between calls - a spec harness building a service
-    /// provider per spec does - paid that on every call.
+    /// late-loaded plugin, a dynamic or collectible assembly a library emitted - is walked from.
     /// </remarks>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only reached when reference enumeration is supported. Referenced assemblies may have been removed by trimming or fail to load and are skipped; NativeAOT runs compiled module initializers at startup instead.")]
     static void WalkAssemblyClosureAndRunModuleConstructors(Assembly[] loadedAssemblies, Func<Assembly, AssemblyName[]> referencesOf)
     {
-        var loadedByName = new Dictionary<string, List<(AssemblyName Name, Assembly Assembly)>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var loadedAssembly in loadedAssemblies)
-        {
-            AddByName(loadedAssembly);
-        }
-
         var newlyReached = new List<Assembly>();
         var reached = new HashSet<Assembly>();
-        HashSet<string> visitedAssemblyNames = [with(StringComparer.OrdinalIgnoreCase)];
-        var assemblyNamesToLoad = new Queue<AssemblyName>();
+        var visitedReferences = new Dictionary<AssemblyLoadContext, HashSet<string>>(ReferenceEqualityComparer.Instance);
+        var referencesToLoad = new Queue<(AssemblyLoadContext Context, AssemblyName Name)>();
 
         foreach (var loadedAssembly in loadedAssemblies)
         {
@@ -158,22 +150,12 @@ public static class GeneratedTypeDiscoveryRegistry
             Reach(entryAssembly);
         }
 
-        while (assemblyNamesToLoad.TryDequeue(out var assemblyName))
+        while (referencesToLoad.TryDequeue(out var reference))
         {
-            var assembly = Find(assemblyName);
-
-            if (assembly is null)
+            if (TryLoad(reference.Context, reference.Name) is { } assembly)
             {
-                assembly = TryLoad(assemblyName);
-                if (assembly is null)
-                {
-                    continue;
-                }
-
-                AddByName(assembly);
+                Reach(assembly);
             }
-
-            Reach(assembly);
         }
 
         RunModuleConstructorsAndMarkProcessed(newlyReached);
@@ -187,56 +169,28 @@ public static class GeneratedTypeDiscoveryRegistry
             }
 
             newlyReached.Add(assembly);
+            var context = AssemblyLoadContext.GetLoadContext(assembly) ?? AssemblyLoadContext.Default;
+            if (!visitedReferences.TryGetValue(context, out var names))
+            {
+                names = [with(StringComparer.OrdinalIgnoreCase)];
+                visitedReferences.Add(context, names);
+            }
+
             foreach (var referencedAssemblyName in referencesOf(assembly))
             {
-                if (visitedAssemblyNames.Add(referencedAssemblyName.FullName))
+                if (names.Add(referencedAssemblyName.FullName))
                 {
-                    assemblyNamesToLoad.Enqueue(referencedAssemblyName);
+                    referencesToLoad.Enqueue((context, referencedAssemblyName));
                 }
             }
-        }
-
-        void AddByName(Assembly assembly)
-        {
-            var name = assembly.GetName();
-            if (name.Name is null)
-            {
-                return;
-            }
-
-            if (!loadedByName.TryGetValue(name.Name, out var candidates))
-            {
-                candidates = [];
-                loadedByName[name.Name] = candidates;
-            }
-
-            candidates.Add((name, assembly));
-        }
-
-        Assembly? Find(AssemblyName reference)
-        {
-            if (reference.Name is null || !loadedByName.TryGetValue(reference.Name, out var candidates))
-            {
-                return null;
-            }
-
-            foreach (var (name, assembly) in candidates)
-            {
-                if (AssemblyName.ReferenceMatchesDefinition(name, reference))
-                {
-                    return assembly;
-                }
-            }
-
-            return null;
         }
     }
 
-    static Assembly? TryLoad(AssemblyName assemblyName)
+    static Assembly? TryLoad(AssemblyLoadContext context, AssemblyName assemblyName)
     {
         try
         {
-            return Assembly.Load(assemblyName);
+            return context.LoadFromAssemblyName(assemblyName);
         }
         catch (Exception exception) when (exception is FileNotFoundException or FileLoadException or BadImageFormatException)
         {
