@@ -44,7 +44,12 @@ public static class OpenTelemetryExtensions
     /// <returns>The OpenTelemetry builder for continuation.</returns>
     /// <exception cref="InvalidMetricPolicy">A metric policy setting is invalid.</exception>
     public static OpenTelemetryBuilder WithCratis(this OpenTelemetryBuilder builder, Action<CratisOpenTelemetryOptions>? configure = null)
-        => WithCratis(builder, provider => provider.GetRequiredService<IConfiguration>(), configure);
+    {
+        static IConfiguration ResolveConfiguration(IServiceProvider provider) => provider.GetRequiredService<IConfiguration>();
+
+        OpenTelemetryPropagation.ConfigureHost(builder.Services, provider => OpenTelemetryPropagation.IsDisabled(Read(ResolveConfiguration(provider), "OTEL_PROPAGATORS")));
+        return WithCratis(builder, ResolveConfiguration, configure);
+    }
 
     /// <summary>
     /// Adds Cratis telemetry with standard OTEL configuration keys supplied by the application.
@@ -57,6 +62,11 @@ public static class OpenTelemetryExtensions
     /// <exception cref="InvalidMetricPolicy">A metric policy setting is invalid.</exception>
     public static OpenTelemetryBuilder WithCratis(this OpenTelemetryBuilder builder, IConfiguration configuration, Action<CratisOpenTelemetryOptions>? configure = null)
     {
+        if (OpenTelemetryPropagation.IsDisabled(Read(configuration, "OTEL_PROPAGATORS")))
+        {
+            OpenTelemetryPropagation.ConfigureHost(builder.Services, _ => true);
+        }
+
         if (IsDisabled(configuration))
         {
             // Register every provider before wrapping its factory so later SDK calls
