@@ -14,7 +14,10 @@ namespace Cratis.Types;
 public static class GeneratedTypeDiscoveryRegistry
 {
     static readonly Lock _gate = new();
-    static readonly List<ICanProvideAssembliesForDiscovery> _providers = [];
+    static readonly List<ProviderRegistration> _providers = [];
+
+    /// <summary>Keeps each collectible provider alive with its declaring assembly, not with the registry.</summary>
+    static readonly ConditionalWeakTable<Assembly, List<ICanProvideAssembliesForDiscovery>> _collectibleProviders = [];
 
     /// <summary>
     /// The assemblies a completed walk processed, held by weak keys: an assembly in a collectible AssemblyLoadContext
@@ -22,20 +25,12 @@ public static class GeneratedTypeDiscoveryRegistry
     /// </summary>
     static readonly ConditionalWeakTable<Assembly, object> _assembliesProcessedByClosureWalk = [];
     static readonly object _processed = new();
+    static long _providerRevision;
 
     /// <summary>
     /// Gets the currently registered providers.
     /// </summary>
-    public static IEnumerable<ICanProvideAssembliesForDiscovery> Providers
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return [.. _providers];
-            }
-        }
-    }
+    public static IEnumerable<ICanProvideAssembliesForDiscovery> Providers => GetProviderSnapshot(out _);
 
     /// <summary>
     /// Registers a generated provider.
@@ -45,14 +40,23 @@ public static class GeneratedTypeDiscoveryRegistry
     {
         ArgumentNullException.ThrowIfNull(provider);
 
+        var providerType = provider.GetType();
+        var assembly = providerType.Assembly;
+        var collectible = assembly.IsCollectible;
         lock (_gate)
         {
-            if (_providers.Exists(_ => _.GetType() == provider.GetType()))
+            if (_providers.Exists(registration => registration.Provider?.GetType() == providerType))
             {
                 return;
             }
 
-            _providers.Add(provider);
+            if (collectible)
+            {
+                _collectibleProviders.GetOrCreateValue(assembly).Add(provider);
+            }
+
+            _providers.Add(new ProviderRegistration(provider, collectible));
+            _providerRevision++;
         }
     }
 
@@ -98,6 +102,35 @@ public static class GeneratedTypeDiscoveryRegistry
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only reached when reference enumeration is supported. Referenced assemblies may have been removed by trimming or fail to load and are skipped; NativeAOT runs compiled module initializers at startup instead.")]
     public static void EnsureProvidersRegistered() =>
         EnsureProvidersRegistered(AssemblyReferenceEnumeration.IsSupported, static assembly => assembly.GetReferencedAssemblies());
+
+    /// <summary>
+    /// Gets the live providers in registration order with the revision of that snapshot.
+    /// </summary>
+    /// <param name="revision">Changes whenever a provider is added or collected.</param>
+    /// <returns>The registered providers.</returns>
+    internal static ICanProvideAssembliesForDiscovery[] GetProviderSnapshot(out long revision)
+    {
+        lock (_gate)
+        {
+            var providers = new List<ICanProvideAssembliesForDiscovery>(_providers.Count);
+            foreach (var registration in _providers)
+            {
+                if (registration.Provider is { } provider)
+                {
+                    providers.Add(provider);
+                }
+            }
+
+            if (providers.Count != _providers.Count)
+            {
+                _providers.RemoveAll(static registration => registration.Provider is null);
+                _providerRevision++;
+            }
+
+            revision = _providerRevision;
+            return [.. providers];
+        }
+    }
 
     /// <summary>
     /// Ensures providers are registered when the runtime supports walking references.
@@ -214,4 +247,13 @@ public static class GeneratedTypeDiscoveryRegistry
     }
 
     static bool IsProcessed(Assembly assembly) => _assembliesProcessedByClosureWalk.TryGetValue(assembly, out _);
+
+    sealed class ProviderRegistration(ICanProvideAssembliesForDiscovery provider, bool collectible)
+    {
+        readonly WeakReference<ICanProvideAssembliesForDiscovery>? _weak = collectible ? new(provider) : null;
+
+        public ICanProvideAssembliesForDiscovery? Provider => _weak?.TryGetTarget(out var provider) == true ? provider : StrongProvider;
+
+        ICanProvideAssembliesForDiscovery? StrongProvider { get; } = collectible ? null : provider;
+    }
 }

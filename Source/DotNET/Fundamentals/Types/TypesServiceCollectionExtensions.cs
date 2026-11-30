@@ -12,7 +12,8 @@ public static class TypesServiceCollectionExtensions
 {
     static readonly Lock _defaultUniverseGate = new();
     static Types? _defaultUniverse;
-    static HashSet<Type>? _defaultUniverseProviderTypes;
+    static WeakReference<Types>? _collectibleUniverse;
+    static long _providerRevision;
 
     /// <summary>
     /// Adds type discovery to the service collection.
@@ -64,8 +65,9 @@ public static class TypesServiceCollectionExtensions
     /// generated provider the assembly closure walk can reach, no matter what has or has not run before.
     /// </para>
     /// <para>
-    /// <see cref="AddTypeDiscovery"/> keeps returning this same instance for as long as the registered
-    /// provider set is unchanged. When a provider is registered afterwards, both this and the next
+    /// <see cref="AddTypeDiscovery"/> keeps returning this same instance while the registered provider set
+    /// is unchanged. A universe containing collectible providers is cached weakly so it does not keep
+    /// plugins loaded once callers release it. When the provider set changes, both this and the next
     /// container's <see cref="ITypes"/> move to the rebuilt universe together; an instance obtained
     /// earlier is the older one and stays that way.
     /// </para>
@@ -85,7 +87,7 @@ public static class TypesServiceCollectionExtensions
     /// <remarks>
     /// <para>
     /// Runs the assembly closure walk first, so the default universe is never built from a provider set
-    /// the walk had not completed yet. Keyed on the registered generated provider types rather than
+    /// the walk had not completed yet. Keyed on the revision of the registered generated providers rather than
     /// cached outright all the same, because the registry is not stable across calls: an assembly loaded
     /// after a walk brings its providers in on the next one, and a universe captured before that is
     /// missing everything it brought in. Handing that to later containers would silently shrink what
@@ -95,13 +97,6 @@ public static class TypesServiceCollectionExtensions
     /// <see cref="Types.Instance"/> is deliberately not used here for the same reason: it is a static
     /// field, so it snapshots the registry at type initialization - typically before any closure walk -
     /// and can never pick the later providers up.
-    /// </para>
-    /// <para>
-    /// Comparing the provider set keeps the result identical to a fresh construction on every call while
-    /// rebuilding only when the inputs actually changed. Registration is append-only and deduplicated by
-    /// provider type, so in practice the set stops changing after the first closure walk and every
-    /// container from then on shares one universe. Append-only is also what makes the comparison sound
-    /// rather than a sampling heuristic: equal sets at two points imply the set was equal throughout.
     /// </para>
     /// <para>
     /// Keying on the generated providers alone is enough. The alternative
@@ -118,19 +113,34 @@ public static class TypesServiceCollectionExtensions
 
         lock (_defaultUniverseGate)
         {
-            // Snapshotted inside the gate and immediately before constructing, so the key describes what
-            // the construction below actually read. A provider registered after this point leaves the key
-            // understating the universe, which costs one extra rebuild on the next call and never serves
-            // a smaller universe than a fresh construction would have.
-            var providerTypes = GeneratedTypeDiscoveryRegistry.Providers.Select(_ => _.GetType()).ToHashSet();
-
-            if (_defaultUniverse is null || !_defaultUniverseProviderTypes!.SetEquals(providerTypes))
+            var providers = GeneratedTypeDiscoveryRegistry.GetProviderSnapshot(out var revision);
+            if (_providerRevision == revision)
             {
-                _defaultUniverse = new Types();
-                _defaultUniverseProviderTypes = providerTypes;
+                if (_defaultUniverse is not null)
+                {
+                    return _defaultUniverse;
+                }
+
+                if (_collectibleUniverse?.TryGetTarget(out var collectibleUniverse) == true)
+                {
+                    return collectibleUniverse;
+                }
             }
 
-            return _defaultUniverse;
+            var universe = Types.CreateDefault(providers);
+            if (Array.Exists(providers, static provider => provider.GetType().Assembly.IsCollectible))
+            {
+                _defaultUniverse = null;
+                _collectibleUniverse = new WeakReference<Types>(universe);
+            }
+            else
+            {
+                _defaultUniverse = universe;
+                _collectibleUniverse = null;
+            }
+
+            _providerRevision = revision;
+            return universe;
         }
     }
 }

@@ -23,7 +23,8 @@ public class Types : ITypes
     /// <para>
     /// Know what it is a snapshot of before relying on it. Being a static field, it is built the first
     /// time anything touches this type and reads <see cref="GeneratedTypeDiscoveryRegistry"/> exactly
-    /// once, at that moment. Providers registered later never reach it - and they do arrive later:
+    /// once, at that moment. Collectible providers are excluded so this process-wide snapshot does not
+    /// keep plugins loaded. Providers registered later never reach it - and they do arrive later:
     /// <c language="csharp">AddBindingsByConvention</c> and <c language="csharp">AddSelfBindings</c> walk the assembly reference closure and
     /// run module constructors, registering providers for assemblies nothing had touched yet. Touch this
     /// before that walk and the universe is missing everything the walk would have brought in, silently,
@@ -39,7 +40,8 @@ public class Types : ITypes
     /// makes the provider set complete before either is read.
     /// </para>
     /// </remarks>
-    public static readonly Types Instance = new();
+    public static readonly Types Instance = CreateDefault(
+        [.. GeneratedTypeDiscoveryRegistry.Providers.Where(static provider => !provider.GetType().Assembly.IsCollectible)]);
 
     readonly ContractToImplementorsMap _contractToImplementorsMap = new();
     readonly List<Assembly> _assemblies = [];
@@ -53,7 +55,7 @@ public class Types : ITypes
     /// <see cref="DiscoveryMode"/> reports which of the two it chose.
     /// </remarks>
     public Types()
-        : this(SelectDefaultProviders(out var discoveryMode), discoveryMode)
+        : this(SelectDefaultProviders(GeneratedTypeDiscoveryRegistry.GetProviderSnapshot(out _), out var discoveryMode), discoveryMode)
     {
     }
 
@@ -172,18 +174,15 @@ public class Types : ITypes
     }
 
     /// <summary>
-    /// Picks the assembly providers to build the type universe from when the caller supplied none.
+    /// Builds a default type universe from the given snapshot of generated providers.
     /// </summary>
-    /// <param name="discoveryMode">The mode the selection landed on.</param>
-    /// <returns>The providers to build from.</returns>
-    /// <remarks>
-    /// The registry is read once. Reading it twice - to test it and then to take it - would take the
-    /// registry's lock twice and leave a window in which a module initializer registers a provider
-    /// between the two reads, so the mode reported would not be the mode used.
-    /// </remarks>
-    static ICanProvideAssembliesForDiscovery[] SelectDefaultProviders(out TypeDiscoveryMode discoveryMode)
+    /// <param name="generatedProviders">The registered generated providers.</param>
+    /// <returns>The type universe.</returns>
+    internal static Types CreateDefault(ICanProvideAssembliesForDiscovery[] generatedProviders) =>
+        new(SelectDefaultProviders(generatedProviders, out var discoveryMode), discoveryMode);
+
+    static ICanProvideAssembliesForDiscovery[] SelectDefaultProviders(ICanProvideAssembliesForDiscovery[] generatedProviders, out TypeDiscoveryMode discoveryMode)
     {
-        var generatedProviders = GeneratedTypeDiscoveryRegistry.Providers.ToArray();
         if (generatedProviders.Length > 0)
         {
             discoveryMode = TypeDiscoveryMode.Generated;
