@@ -42,7 +42,9 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
     {
         var document = JsonDocument.ParseValue(ref reader);
 
-        if (document.RootElement.TryGetProperty(DerivedTypeIdProperty, out var value))
+        if (document.RootElement.TryGetProperty(DerivedTypeIdProperty, out var value) ||
+            (options.DictionaryKeyPolicy?.ConvertName(DerivedTypeIdProperty) is { } legacyName &&
+             document.RootElement.TryGetProperty(legacyName, out value)))
         {
             var derivedTypeId = (DerivedTypeId)value.GetString()!;
             var derivedType = _derivedTypes.GetDerivedTypeFor(typeToConvert, derivedTypeId);
@@ -96,7 +98,10 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
                 writer.WriteStartObject();
                 foreach (var property in properties)
                 {
-                    writer.WritePropertyName(options?.DictionaryKeyPolicy?.ConvertName(property.Key) ?? property.Key);
+                    var name = property.Key == DerivedTypeIdProperty
+                        ? DerivedTypeIdProperty
+                        : options?.DictionaryKeyPolicy?.ConvertName(property.Key) ?? property.Key;
+                    writer.WritePropertyName(name);
                     JsonSerializer.Serialize(writer, property.Value.Value, property.Value.SerializationType, options);
                 }
                 writer.WriteEndObject();

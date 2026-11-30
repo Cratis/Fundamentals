@@ -71,6 +71,8 @@ For a payment-method field, both serializers use this JSON shape. The surroundin
 }
 ```
 
+The .NET converter always writes `_derivedTypeId` as shown, even when `DictionaryKeyPolicy` is set. It also accepts the name produced by that policy when reading older payloads.
+
 When reading `paymentMethod`, the .NET converter looks up `"credit-card"` against the declared `IPaymentMethod` target. The TypeScript deserializer looks for it among the field's candidate classes. With both registrations in place, each creates its own `CreditCard` instance. The identifier selects a type; it does not validate the payment data.
 
 ## Full-Stack Example
