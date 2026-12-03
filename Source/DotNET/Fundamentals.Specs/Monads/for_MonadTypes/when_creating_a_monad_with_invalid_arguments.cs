@@ -1,9 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using OneOf;
-using OneOf.Types;
-
 namespace Cratis.Monads.for_MonadTypes;
 
 public class when_creating_a_monad_with_invalid_arguments : Specification
@@ -11,7 +8,6 @@ public class when_creating_a_monad_with_invalid_arguments : Specification
     [Theory]
     [InlineData(typeof(string))]
     [InlineData(typeof(Result))]
-    [InlineData(typeof(OneOf<int, string>))]
     [InlineData(typeof(Catch<>))]
     void should_reject_a_type_that_is_not_a_closed_monad(Type type) =>
         Assert.Throws<ArgumentException>("closedMonadType", () => MonadTypes.Create(type, 0, 42));
@@ -34,5 +30,5 @@ public class when_creating_a_monad_with_invalid_arguments : Specification
         Assert.Throws<ArgumentException>("value", () => MonadTypes.Create(type, index, payload));
 
     [Fact]
-    void should_reject_a_null_type() => Assert.Throws<ArgumentNullException>("closedMonadType", () => MonadTypes.Create(null!, 0, default(None)));
+    void should_reject_a_null_type() => Assert.Throws<ArgumentNullException>("closedMonadType", () => MonadTypes.Create(null!, 0, default(Unit)));
 }

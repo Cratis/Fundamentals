@@ -10,11 +10,11 @@ public class when_error : Specification
 
     void Establish() => error = new Exception();
 
-    void Because() => result = Catch<int, TheErrorType>.Failed(error);
+    void Because() => result = Catch<int, TheErrorType>.Faulted(error);
 
     [Fact] void should_not_be_success() => result.IsSuccess.ShouldBeFalse();
     [Fact] void should_not_have_result() => result.TryGetResult(out _).ShouldBeFalse();
     [Fact] void should_not_get_an_error() => result.TryGetError(out _).ShouldBeFalse();
     [Fact] void should_get_the_exception() => (result.TryGetException(out var actual), actual).ShouldEqual((true, error));
-    [Fact] void should_have_the_error() => result.Match<object>(_ => _, errorType => errorType, error => error).ShouldEqual(error);
+    [Fact] void should_have_the_error() => result.Match<object>(onSuccess: value => value, onError: errorType => errorType, onException: exception => exception).ShouldEqual(error);
 }

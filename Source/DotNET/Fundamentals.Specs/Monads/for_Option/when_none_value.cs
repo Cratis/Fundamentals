@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using OneOf.Types;
-
 namespace Cratis.Monads.for_Option;
 
 public class when_none_value : Specification
@@ -14,5 +12,5 @@ public class when_none_value : Specification
 
     [Fact] void should_not_have_value() => result.HasValue.ShouldBeFalse();
     [Fact] void should_not_have_result() => result.TryGetValue(out _).ShouldBeFalse();
-    [Fact] void should_have_the_none_value() => result.Match<object>(value => value, none => none).ShouldEqual(default(None));
+    [Fact] void should_have_the_none_value() => result.Match<object>(onSome: value => value, onNone: none => none).ShouldEqual(default(Unit));
 }

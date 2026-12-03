@@ -14,8 +14,6 @@
         <PackageReference Include="System.Reactive" />
         <PackageReference Include="System.Diagnostics.DiagnosticSource" />
         <PackageReference Include="Humanizer" />
-        <PackageReference Include="OneOf" />
-        <PackageReference Include="OneOf.SourceGenerator" />
     </ItemGroup>
 
     <ItemGroup>

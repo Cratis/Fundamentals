@@ -18,7 +18,7 @@ public class when_rethrowing_an_exception : Specification
         {
             0 => Catch.Failed(exception).RethrowError,
             1 => Catch<int>.Failed(exception).RethrowError,
-            _ => Catch<int, string>.Failed(exception).RethrowError,
+            _ => Catch<int, string>.Faulted(exception).RethrowError,
         };
 
         var thrown = Assert.Throws<InvalidOperationException>(rethrow);
