@@ -10,7 +10,14 @@ namespace Cratis.Monads;
 /// <summary>
 /// Represents an optional value.
 /// </summary>
+/// <remarks>
+/// Prefer <see cref="Some(TValue)"/> or <see cref="None()"/> to the OneOf-backed constructor.
+/// Prefer <see cref="None()"/> to create an empty option and <see cref="TryGetNoneCase"/> or
+/// <see cref="MatchCase{TMatch}"/> to handle absence instead of converting to or from <see cref="OneOf.Types.None"/>.
+/// Deprecation of the OneOf-specific constructor and absence conversions is planned for the next major release.
+/// </remarks>
 /// <typeparam name="TValue">The type of the value.</typeparam>
+[GenerateOneOf]
 public partial class Option<TValue> : OneOfBase<TValue, None>, IMonadValue
 {
     /// <summary>
@@ -25,7 +32,6 @@ public partial class Option<TValue> : OneOfBase<TValue, None>, IMonadValue
     /// <inheritdoc/>
     object? IMonadValue.Value => Value;
 
-#pragma warning disable CS0618 // The factories still use the OneOf-backed API during the transition.
     /// <summary>
     /// Creates a none <see cref="Option{T}"/>.
     /// </summary>
@@ -38,7 +44,6 @@ public partial class Option<TValue> : OneOfBase<TValue, None>, IMonadValue
     /// <param name="value">The value.</param>
     /// <returns>The created option.</returns>
     public static Option<TValue> Some(TValue value) => new(OneOf<TValue, None>.FromT0(value));
-#pragma warning restore CS0618
 
     /// <summary>
     /// Gets the value from the active case.
