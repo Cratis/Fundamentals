@@ -114,6 +114,15 @@ public class Catch : OneOfBase<None, Exception>, IMonadValue
     public static Catch<TResult, TError> Faulted<TResult, TError>(Exception exception) => Catch<TResult, TError>.Faulted(exception);
 
     /// <summary>
+    /// Creates a catch with the typed error case active, even when the error type is <see cref="Exception"/>.
+    /// </summary>
+    /// <typeparam name="TResult">The result type.</typeparam>
+    /// <typeparam name="TError">The error type.</typeparam>
+    /// <param name="error">The typed error.</param>
+    /// <returns>The created catch.</returns>
+    public static Catch<TResult, TError> FromError<TResult, TError>(TError error) => Catch<TResult, TError>.FromError(error);
+
+    /// <summary>
     /// Gets the exception from the active case.
     /// </summary>
     /// <returns>The exception.</returns>
@@ -132,6 +141,44 @@ public class Catch : OneOfBase<None, Exception>, IMonadValue
         TryPickT1(out error, out _);
         return error is not null;
     }
+
+    /// <summary>
+    /// Gets the payload if the success case is active.
+    /// </summary>
+    /// <param name="unit">The payload of the case, or the default value if inactive.</param>
+    /// <returns>Whether the case is active.</returns>
+    public bool TryGetSuccessCase([MaybeNullWhen(false)] out Unit unit)
+    {
+        unit = default;
+        return IsSuccess;
+    }
+
+    /// <summary>
+    /// Gets the payload if the exception case is active.
+    /// </summary>
+    /// <param name="exception">The payload of the case, or the default value if inactive.</param>
+    /// <returns>Whether the case is active.</returns>
+    public bool TryGetExceptionCase([MaybeNullWhen(false)] out Exception? exception) => TryPickT1(out exception, out _);
+
+    /// <summary>
+    /// Returns the result of applying the callback for the active case.
+    /// </summary>
+    /// <typeparam name="TMatch">The type returned by the callbacks.</typeparam>
+    /// <param name="onSuccess">The callback for the success case.</param>
+    /// <param name="onException">The callback for the exception case.</param>
+    /// <returns>The result of the active callback.</returns>
+    /// <exception cref="InvalidOperationException">The active callback is null.</exception>
+    public TMatch MatchCase<TMatch>(Func<Unit, TMatch>? onSuccess, Func<Exception?, TMatch>? onException) =>
+        Match(onSuccess is null ? null : _ => onSuccess(default), onException);
+
+    /// <summary>
+    /// Invokes the callback for the active case.
+    /// </summary>
+    /// <param name="onSuccess">The callback for the success case.</param>
+    /// <param name="onException">The callback for the exception case.</param>
+    /// <exception cref="InvalidOperationException">The active callback is null.</exception>
+    public void SwitchCase(Action<Unit>? onSuccess, Action<Exception?>? onException) =>
+        Switch(onSuccess is null ? null : _ => onSuccess(default), onException);
 
     /// <summary>
     /// Rethrows the <see cref="Exception"/> error if any, preserving the correct stack trace.

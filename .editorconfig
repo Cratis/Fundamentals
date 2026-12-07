@@ -199,3 +199,7 @@ dotnet_diagnostic.MA0097.severity = none
 dotnet_diagnostic.MA0132.severity = none
 dotnet_diagnostic.MA0165.severity = none
 dotnet_diagnostic.MA0176.severity = none
+
+[Source/DotNET/Fundamentals.Specs/Monads/for_OneOfBackedMonads/{when_comparing_different_monad_types,when_converting_values}.cs]
+# These characterization specs intentionally exercise the deprecated OneOf API.
+dotnet_diagnostic.CS0618.severity = none

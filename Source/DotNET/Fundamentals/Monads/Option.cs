@@ -11,7 +11,6 @@ namespace Cratis.Monads;
 /// Represents an optional value.
 /// </summary>
 /// <typeparam name="TValue">The type of the value.</typeparam>
-[GenerateOneOf]
 public partial class Option<TValue> : OneOfBase<TValue, None>, IMonadValue
 {
     /// <summary>
@@ -26,6 +25,7 @@ public partial class Option<TValue> : OneOfBase<TValue, None>, IMonadValue
     /// <inheritdoc/>
     object? IMonadValue.Value => Value;
 
+#pragma warning disable CS0618 // The factories still use the OneOf-backed API during the transition.
     /// <summary>
     /// Creates a none <see cref="Option{T}"/>.
     /// </summary>
@@ -38,6 +38,7 @@ public partial class Option<TValue> : OneOfBase<TValue, None>, IMonadValue
     /// <param name="value">The value.</param>
     /// <returns>The created option.</returns>
     public static Option<TValue> Some(TValue value) => new(OneOf<TValue, None>.FromT0(value));
+#pragma warning restore CS0618
 
     /// <summary>
     /// Gets the value from the active case.
@@ -55,6 +56,44 @@ public partial class Option<TValue> : OneOfBase<TValue, None>, IMonadValue
     /// <param name="value">The value.</param>
     /// /// /// /// <returns>A boolean indicating whether the value is present.</returns>
     public bool TryGetValue([NotNullWhen(true)] out TValue value) => TryPickT0(out value, out _);
+
+    /// <summary>
+    /// Gets the payload if the present value case is active.
+    /// </summary>
+    /// <param name="value">The payload of the case, or the default value if inactive.</param>
+    /// <returns>Whether the case is active.</returns>
+    public bool TryGetValueCase([MaybeNullWhen(false)] out TValue value) => TryPickT0(out value, out _);
+
+    /// <summary>
+    /// Gets the payload if the none case is active.
+    /// </summary>
+    /// <param name="unit">The payload of the case, or the default value if inactive.</param>
+    /// <returns>Whether the case is active.</returns>
+    public bool TryGetNoneCase([MaybeNullWhen(false)] out Unit unit)
+    {
+        unit = default;
+        return !HasValue;
+    }
+
+    /// <summary>
+    /// Returns the result of applying the callback for the active case.
+    /// </summary>
+    /// <typeparam name="TMatch">The type returned by the callbacks.</typeparam>
+    /// <param name="onSome">The callback for the present value case.</param>
+    /// <param name="onNone">The callback for the none case.</param>
+    /// <returns>The result of the active callback.</returns>
+    /// <exception cref="InvalidOperationException">The active callback is null.</exception>
+    public TMatch MatchCase<TMatch>(Func<TValue, TMatch>? onSome, Func<Unit, TMatch>? onNone) =>
+        Match(onSome, onNone is null ? null : _ => onNone(default));
+
+    /// <summary>
+    /// Invokes the callback for the active case.
+    /// </summary>
+    /// <param name="onSome">The callback for the present value case.</param>
+    /// <param name="onNone">The callback for the none case.</param>
+    /// <exception cref="InvalidOperationException">The active callback is null.</exception>
+    public void SwitchCase(Action<TValue>? onSome, Action<Unit>? onNone) =>
+        Switch(onSome, onNone is null ? null : _ => onNone(default));
 
     /// <summary>
     /// Creates a monad from a validated case index and payload.

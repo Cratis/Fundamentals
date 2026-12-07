@@ -9,7 +9,7 @@ namespace Cratis.Monads;
 /// <summary>
 /// Identifies monad types and reconstructs values from their case index and payload.
 /// </summary>
-public static class MonadTypes
+public static partial class MonadTypes
 {
     /// <summary>
     /// Determines whether a type is one of the supported monads, including open generic definitions.
