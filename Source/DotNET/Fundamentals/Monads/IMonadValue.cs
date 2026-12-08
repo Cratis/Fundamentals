@@ -16,5 +16,9 @@ public interface IMonadValue
     /// <summary>
     /// Gets the payload of the active case, including the marker used for an empty case.
     /// </summary>
+    /// <remarks>
+    /// Existing OneOf-backed monads retain their original empty marker here. Use
+    /// <see cref="MonadTypes.GetCaseValueWithUnit"/> to read synthetic empty cases as <see cref="Unit"/>.
+    /// </remarks>
     object? Value { get; }
 }

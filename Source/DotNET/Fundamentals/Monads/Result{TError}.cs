@@ -68,6 +68,44 @@ public class Result<TError> : OneOfBase<None, TError>, IMonadValue
     public bool TryGetError([NotNullWhen(true)] out TError? error) => TryPickT1(out error, out _);
 
     /// <summary>
+    /// Gets the payload if the success case is active.
+    /// </summary>
+    /// <param name="unit">The payload of the case, or the default value if inactive.</param>
+    /// <returns>Whether the case is active.</returns>
+    public bool TryGetSuccessCase([MaybeNullWhen(false)] out Unit unit)
+    {
+        unit = default;
+        return IsSuccess;
+    }
+
+    /// <summary>
+    /// Gets the payload if the error case is active.
+    /// </summary>
+    /// <param name="error">The payload of the case, or the default value if inactive.</param>
+    /// <returns>Whether the case is active.</returns>
+    public bool TryGetErrorCase([MaybeNullWhen(false)] out TError error) => TryPickT1(out error, out _);
+
+    /// <summary>
+    /// Returns the result of applying the callback for the active case.
+    /// </summary>
+    /// <typeparam name="TMatch">The type returned by the callbacks.</typeparam>
+    /// <param name="onSuccess">The callback for the success case.</param>
+    /// <param name="onError">The callback for the error case.</param>
+    /// <returns>The result of the active callback.</returns>
+    /// <exception cref="InvalidOperationException">The active callback is null.</exception>
+    public TMatch MatchCase<TMatch>(Func<Unit, TMatch>? onSuccess, Func<TError, TMatch>? onError) =>
+        Match(onSuccess is null ? null : _ => onSuccess(default), onError);
+
+    /// <summary>
+    /// Invokes the callback for the active case.
+    /// </summary>
+    /// <param name="onSuccess">The callback for the success case.</param>
+    /// <param name="onError">The callback for the error case.</param>
+    /// <exception cref="InvalidOperationException">The active callback is null.</exception>
+    public void SwitchCase(Action<Unit>? onSuccess, Action<TError>? onError) =>
+        Switch(onSuccess is null ? null : _ => onSuccess(default), onError);
+
+    /// <summary>
     /// Creates a monad from a validated case index and payload.
     /// </summary>
     /// <param name="caseIndex">The zero-based case index.</param>

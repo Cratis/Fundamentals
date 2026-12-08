@@ -12,7 +12,10 @@ env:
     11.0.x
 
 on:
-  pull_request_target:
+  # `pull_request` rather than `pull_request_target`: GitHub restricts the latter on public
+  # repositories by default, which made every run fail at startup. Only same-repository PRs
+  # publish, and those receive the declared write permissions; fork PRs get a read-only token.
+  pull_request:
     types: [opened, synchronize, reopened]
     branches:
       - "**"
@@ -20,9 +23,9 @@ on:
       - "Source/**"
       - ".github/workflows/**"
 
-# pull_request_target runs in the base repository's context, so check out the pull request's own commit (the default
-# checkout is the base branch, which made the prerelease packages contain main instead of the change). Its code runs
-# only for pull requests from this repository's branches; a fork's code never builds or publishes under this token.
+# Check out the pull request's own head commit explicitly (rather than the default merge ref) so the prerelease
+# packages contain exactly the change. Its code runs only for pull requests from this repository's branches; a fork's
+# code never builds or publishes under this token.
 permissions:
   contents: read
   packages: write
