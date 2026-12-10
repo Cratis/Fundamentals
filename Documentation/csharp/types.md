@@ -65,6 +65,18 @@ public class MySystem
 
 For criteria other than an interface or base type, filter `ITypes.All`. To resolve objects rather than inspect their types, use [`IInstancesOf<T>`](#as-instances).
 
+### Exclude obsolete referenced types
+
+Set `CratisTypeDiscoveryExcludeObsolete` in your project file to omit types marked `[Obsolete]` in referenced assemblies and packages from the generated type list, contract map, and dependency injection convention bindings:
+
+```xml
+<PropertyGroup>
+    <CratisTypeDiscoveryExcludeObsolete>true</CratisTypeDiscoveryExcludeObsolete>
+</PropertyGroup>
+```
+
+The default is `false`. The setting only affects the provider generated for this project; it does not exclude the project's own types. Reflection-based discovery ignores the setting and continues to include obsolete types.
+
 ## Knowing what was discovered
 
 When a lookup returns fewer types than expected, inspect `ITypes.DiscoveryMode` and `ITypes.Assemblies`. They report how the snapshot was built and which assemblies contributed types, so you can distinguish an absent implementation from an assembly that never reached discovery:

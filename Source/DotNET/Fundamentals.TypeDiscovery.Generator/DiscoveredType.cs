@@ -15,6 +15,9 @@ internal sealed class DiscoveredType(INamedTypeSymbol symbol, IAssemblySymbol as
     /// <summary>Gets the emitted typeof expression.</summary>
     public string Expression { get; } = symbol.GetTypeOfExpression();
 
+    /// <summary>Gets whether this type is marked obsolete.</summary>
+    public bool IsObsolete { get; } = HasObsoleteAttribute(symbol);
+
     /// <summary>Gets whether this type is an enum.</summary>
     public bool IsEnum { get; } = symbol.TypeKind == TypeKind.Enum;
 
@@ -37,21 +40,22 @@ internal sealed class DiscoveredType(INamedTypeSymbol symbol, IAssemblySymbol as
     public bool PreserveConstructors { get; } = ConstructorPreservation.GetImplementationTypes([symbol], [symbol.GetTypeOfExpression()]).Any();
 
     /// <summary>Gets accessible contracts and their defining assembly identities.</summary>
-    public EquatableArray<(string Expression, string Assembly)> Contracts { get; } = new(
+    public EquatableArray<(string Expression, string Assembly, bool IsObsolete)> Contracts { get; } = new(
         [
             .. symbol
                 .GetAllBaseAndImplementingSymbols(assembly)
-                .Select(contract => (contract.GetTypeOfExpression(), ExternalIdentity(contract, assembly)))
+                .Select(contract => (contract.GetTypeOfExpression(), ExternalIdentity(contract, assembly), HasObsoleteAttribute(contract)))
         ]);
 
     /// <summary>Gets interface identities and convention-matching facts.</summary>
-    public EquatableArray<(string Key, string Expression, string Assembly, bool Accessible, bool Matches)> Interfaces { get; } = new(
+    public EquatableArray<(string Key, string Expression, string Assembly, bool IsObsolete, bool Accessible, bool Matches)> Interfaces { get; } = new(
         [
             .. symbol.AllInterfaces
                 .Select(contract => (
                     TypeIdentity.Create(contract),
                     contract.GetTypeOfExpression(),
                     ExternalIdentity(contract, assembly),
+                    HasObsoleteAttribute(contract),
                     contract.IsAccessibleFromAssembly(assembly),
                     contract.ContainingNamespace.ToDisplayString() == symbol.ContainingNamespace.ToDisplayString() &&
                     contract.MetadataName == $"I{symbol.MetadataName}"))
@@ -61,7 +65,7 @@ internal sealed class DiscoveredType(INamedTypeSymbol symbol, IAssemblySymbol as
     public EquatableArray<string> ExperimentalIds { get; } = new(symbol.GetExperimentalDiagnosticIds());
 
     /// <inheritdoc/>
-    public bool Equals(DiscoveredType? other) => other is not null &&
+    public bool Equals(DiscoveredType? other) => other is not null && IsObsolete == other.IsObsolete &&
         (Expression, Lifetime, IsImplementation, IgnoreConvention, IsSelfBinding, PreserveConstructors, IsEnum, CanReferenceEnum).Equals(
             (other.Expression, other.Lifetime, other.IsImplementation, other.IgnoreConvention, other.IsSelfBinding, other.PreserveConstructors, other.IsEnum, other.CanReferenceEnum)) &&
         Contracts.Equals(other.Contracts) && Interfaces.Equals(other.Interfaces) && ExperimentalIds.Equals(other.ExperimentalIds);
@@ -85,6 +89,9 @@ internal sealed class DiscoveredType(INamedTypeSymbol symbol, IAssemblySymbol as
 
         return true;
     }
+
+    static bool HasObsoleteAttribute(INamedTypeSymbol symbol) =>
+        symbol.OriginalDefinition.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute");
 
     static string ExternalIdentity(INamedTypeSymbol symbol, IAssemblySymbol assembly) =>
         SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, assembly) ? string.Empty : symbol.ContainingAssembly.Identity.ToString();

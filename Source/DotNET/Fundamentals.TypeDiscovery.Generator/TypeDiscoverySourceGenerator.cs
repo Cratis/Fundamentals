@@ -27,8 +27,15 @@ public sealed class TypeDiscoverySourceGenerator : IIncrementalGenerator
                 static (syntaxContext, cancellationToken) => DiscoverCurrentType(syntaxContext, cancellationToken))
             .Where(static type => type is not null)
             .WithTrackingName("CurrentAssemblyDiscovery");
-        var source = currentTypes.Collect().Combine(referenceTypes.Collect())
-            .Select(static (input, _) => DiscoveryOutput.Build(input.Left.Select(static type => type!), input.Right))
+        var excludeObsolete = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
+            options.GlobalOptions.TryGetValue("build_property.CratisTypeDiscoveryExcludeObsolete", out var value) &&
+            bool.TryParse(value, out var enabled) && enabled);
+        var source = currentTypes.Collect().Combine(referenceTypes.Collect()).Combine(excludeObsolete)
+            .Select(static (input, _) =>
+            {
+                var ((current, referenced), exclude) = input;
+                return DiscoveryOutput.Build(current.Select(static type => type!), referenced, exclude);
+            })
             .WithTrackingName("TypeDiscoverySource");
         context.RegisterSourceOutput(source, static (productionContext, text) => productionContext.AddSource("GeneratedTypeDiscoveryProvider.g.cs", text));
     }

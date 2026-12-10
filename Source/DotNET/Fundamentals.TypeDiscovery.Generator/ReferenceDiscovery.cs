@@ -16,17 +16,16 @@ namespace Cratis.Fundamentals.TypeDiscovery.Generator;
 /// <param name="packageTypes">Runtime Cratis package type facts.</param>
 internal sealed class ReferenceDiscovery(string name, string identity, EquatableArray<string> publicTypes, EquatableArray<DiscoveredType> packageTypes) : IEquatable<ReferenceDiscovery>
 {
+    readonly EquatableArray<DiscoveredType> _packageTypes = packageTypes;
+
     /// <summary>Gets the simple assembly name.</summary>
     public string Name { get; } = name;
 
     /// <summary>Gets the assembly identity.</summary>
     public string Identity { get; } = identity;
 
-    /// <summary>Gets public type expressions.</summary>
+    /// <summary>Gets all public type expressions, including obsolete ones, for compiler name collision detection.</summary>
     public EquatableArray<string> PublicTypes { get; } = publicTypes;
-
-    /// <summary>Gets runtime package type facts.</summary>
-    public EquatableArray<DiscoveredType> PackageTypes { get; } = packageTypes;
 
     /// <summary>Analyzes one reference with its metadata dependencies.</summary>
     /// <param name="metadata">The reference headers to analyze.</param>
@@ -67,9 +66,15 @@ internal sealed class ReferenceDiscovery(string name, string identity, Equatable
             packageTypes);
     }
 
+    /// <summary>Gets the package type facts eligible for generation.</summary>
+    /// <param name="excludeObsolete">Whether to omit obsolete package types.</param>
+    /// <returns>The eligible runtime package types.</returns>
+    public IEnumerable<DiscoveredType> GetPackageTypes(bool excludeObsolete) =>
+        excludeObsolete ? _packageTypes.Where(static type => !type.IsObsolete) : _packageTypes;
+
     /// <inheritdoc/>
     public bool Equals(ReferenceDiscovery? other) => other is not null && Identity == other.Identity &&
-        PublicTypes.Equals(other.PublicTypes) && PackageTypes.Equals(other.PackageTypes);
+        PublicTypes.Equals(other.PublicTypes) && _packageTypes.Equals(other._packageTypes);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is ReferenceDiscovery other && Equals(other);
