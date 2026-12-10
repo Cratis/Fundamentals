@@ -3,12 +3,12 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>
     <!-- Keep non-net11 consumers on .NET 10 dependencies; OpenTelemetry 1.21 requires DiagnosticSource 11 on net10. -->
-    <MicrosoftRuntimePackageVersion>10.0.15</MicrosoftRuntimePackageVersion>
+    <MicrosoftRuntimePackageVersion>10.0.16</MicrosoftRuntimePackageVersion>
     <OpenTelemetryPackageVersion>1.20.1</OpenTelemetryPackageVersion>
     <OpenTelemetryWebInstrumentationPackageVersion>1.20.2</OpenTelemetryWebInstrumentationPackageVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <MicrosoftRuntimePackageVersion>11.0.0</MicrosoftRuntimePackageVersion>
+    <MicrosoftRuntimePackageVersion>11.0.1</MicrosoftRuntimePackageVersion>
     <OpenTelemetryPackageVersion>1.21.0</OpenTelemetryPackageVersion>
     <OpenTelemetryWebInstrumentationPackageVersion>1.21.0</OpenTelemetryWebInstrumentationPackageVersion>
   </PropertyGroup>
