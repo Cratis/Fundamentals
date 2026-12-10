@@ -1,0 +1,9 @@
+<Project>
+    <PropertyGroup>
+        <CratisTypeDiscoveryExcludeObsolete Condition="'$(CratisTypeDiscoveryExcludeObsolete)' == ''">false</CratisTypeDiscoveryExcludeObsolete>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <CompilerVisibleProperty Include="CratisTypeDiscoveryExcludeObsolete" />
+    </ItemGroup>
+</Project>

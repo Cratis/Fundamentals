@@ -13,11 +13,13 @@ internal static class DiscoveryOutput
     /// <summary>Builds the provider from source and reference facts.</summary>
     /// <param name="currentTypes">Current assembly types.</param>
     /// <param name="references">Referenced assembly facts.</param>
+    /// <param name="excludeObsolete">Whether to omit obsolete types from references.</param>
     /// <returns>The generated source.</returns>
-    public static string Build(IEnumerable<DiscoveredType> currentTypes, IEnumerable<ReferenceDiscovery> references)
+    public static string Build(IEnumerable<DiscoveredType> currentTypes, IEnumerable<ReferenceDiscovery> references, bool excludeObsolete)
     {
         var referenceArray = references.ToArray();
         var identities = new HashSet<string>(referenceArray.Select(static reference => reference.Identity), StringComparer.Ordinal);
+
         var referencedNames = new HashSet<string>(referenceArray.SelectMany(static reference => reference.PublicTypes), StringComparer.Ordinal);
         var ambiguousNames = new HashSet<string>(
             referenceArray.SelectMany(reference => reference.PublicTypes.Select(name => (Expression: name, Assembly: reference.Name)))
@@ -30,10 +32,11 @@ internal static class DiscoveryOutput
 
         // Source names win in this compilation. Only references to external symbols need filtering.
         ambiguousNames.UnionWith(ownTypes);
-        var packageTypes = referenceArray.SelectMany(static reference => reference.PackageTypes).Where(type => !ambiguousNames.Contains(type.Expression)).ToArray();
+        var packageTypes = referenceArray.SelectMany(reference => reference.GetPackageTypes(excludeObsolete))
+            .Where(type => !ambiguousNames.Contains(type.Expression)).ToArray();
         var symbols = types.Concat(packageTypes).ToArray();
-        var contracts = GetContracts(types, identities, ambiguousNames);
-        var bindings = GetBindings(types, ambiguousNames, identities).Concat(GetBindings(packageTypes, ambiguousNames))
+        var contracts = GetContracts(types, identities, ambiguousNames, excludeObsolete);
+        var bindings = GetBindings(types, ambiguousNames, excludeObsolete, identities).Concat(GetBindings(packageTypes, ambiguousNames, excludeObsolete))
             .OrderBy(static binding => binding.ServiceExpression, StringComparer.Ordinal).ThenBy(static binding => binding.ImplementationExpression, StringComparer.Ordinal).ToImmutableArray();
         var selfBindings = symbols.Where(static type => type.IsSelfBinding).Select(static type => (ImplementationExpression: type.Expression, LifetimeExpression: type.Lifetime))
             .OrderBy(static binding => binding.ImplementationExpression, StringComparer.Ordinal).ToImmutableArray();
@@ -54,10 +57,10 @@ internal static class DiscoveryOutput
     }
 
     static ImmutableArray<(string ContractExpression, ImmutableArray<string> ImplementorExpressions)> GetContracts(
-        DiscoveredType[] types, HashSet<string> identities, HashSet<string> ambiguousNames) =>
+        DiscoveredType[] types, HashSet<string> identities, HashSet<string> ambiguousNames, bool excludeObsolete) =>
         [
             .. types.Where(static type => type.IsImplementation)
-                .SelectMany(type => type.Contracts.Where(contract => CanReference(contract.Expression, contract.Assembly, ambiguousNames, identities))
+                .SelectMany(type => type.Contracts.Where(contract => CanReference(contract, ambiguousNames, identities, excludeObsolete))
                     .Select(contract => (Contract: contract.Expression, Implementation: type.Expression)))
                 .GroupBy(static entry => entry.Contract)
                 .OrderBy(static group => group.Key, StringComparer.Ordinal)
@@ -65,7 +68,7 @@ internal static class DiscoveryOutput
         ];
 
     static IEnumerable<(string ServiceExpression, string ImplementationExpression, string LifetimeExpression)> GetBindings(
-        DiscoveredType[] symbols, HashSet<string> ambiguousNames, HashSet<string>? identities = null)
+        DiscoveredType[] symbols, HashSet<string> ambiguousNames, bool excludeObsolete, HashSet<string>? identities = null)
     {
         var eligible = symbols.Where(static type => !type.IgnoreConvention).ToArray();
         var counts = eligible.SelectMany(static type => type.Interfaces).GroupBy(static contract => contract.Key)
@@ -73,7 +76,7 @@ internal static class DiscoveryOutput
         foreach (var type in eligible.Where(static type => type.IsImplementation))
         {
             var matches = type.Interfaces.Where(contract => contract.Matches && (identities is null || contract.Accessible) &&
-                CanReference(contract.Expression, contract.Assembly, ambiguousNames, identities)).ToArray();
+                CanReference((contract.Expression, contract.Assembly, contract.IsObsolete), ambiguousNames, identities, excludeObsolete)).ToArray();
             if (matches.Length == 1 && counts[matches[0].Key] == 1)
             {
                 yield return (matches[0].Expression, type.Expression, type.Lifetime);
@@ -81,6 +84,7 @@ internal static class DiscoveryOutput
         }
     }
 
-    static bool CanReference(string expression, string assembly, HashSet<string> ambiguousNames, HashSet<string>? identities) =>
-        assembly.Length == 0 || (!ambiguousNames.Contains(expression) && (identities?.Contains(assembly) != false));
+    static bool CanReference((string Expression, string Assembly, bool IsObsolete) type, HashSet<string> ambiguousNames, HashSet<string>? identities, bool excludeObsolete) =>
+        type.Assembly.Length == 0 ||
+        (!(excludeObsolete && type.IsObsolete) && !ambiguousNames.Contains(type.Expression) && (identities?.Contains(type.Assembly) != false));
 }
