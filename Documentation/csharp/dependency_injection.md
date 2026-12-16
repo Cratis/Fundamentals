@@ -48,6 +48,25 @@ public class OrderProcessor : IOrderProcessor { } // Registered as Singleton
 public class TestUserService : IUserService { }
 ```
 
+### Observing binding decisions
+
+Pass a callback to see what convention discovery decided for each service. The callback receives a `ConventionBindingDecision` with the service, the implementations observed, the lifetime attempted, the discovery path and a `Reason` (`Registered`, `ExistingRegistration`, `AbstractSkipped` or `Ambiguous`):
+
+```csharp
+services.AddBindingsByConvention(decision =>
+{
+    if (decision.Reason == ConventionBindingReason.Ambiguous)
+    {
+        logger.LogWarning(
+            "No convention binding for {Service}; competitors: {Implementations}",
+            decision.Service,
+            string.Join(", ", decision.Implementations));
+    }
+});
+```
+
+The overload without a callback behaves as before. When the type discovery source generator omits a service because several implementations compete, it reports the Info diagnostic `CRTTD001` at build time, listing every competitor.
+
 ### AddSelfBindings
 
 Call `AddSelfBindings` when consumers depend on concrete classes rather than interfaces:
