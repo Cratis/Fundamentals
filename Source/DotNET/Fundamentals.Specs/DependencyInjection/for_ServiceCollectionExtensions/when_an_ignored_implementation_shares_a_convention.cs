@@ -14,7 +14,7 @@ public class when_an_ignored_implementation_shares_a_convention : Specification
     {
         // Exercise the compatibility fallback even when generated bindings exist in the spec process.
         typeof(ServiceCollectionExtensions).GetMethod("AddBindingsByConventionUsingReflectionFallback", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [_services]);
+            .Invoke(null, [_services, null]);
     }
 
     [Fact] void should_bind_the_non_ignored_implementation() => _services.Count(service => service.ServiceType == typeof(ISharedConvention) && service.ImplementationType == typeof(SharedConvention)).ShouldEqual(1);
