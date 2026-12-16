@@ -32,7 +32,7 @@ public class for_representative_compilations
         using var expected = new MemoryStream();
         stream.CopyTo(expected);
         var result = CSharpGeneratorDriver.Create(new TypeDiscoverySourceGenerator()).RunGenerators(CompatibilityInputs.Create(scenario), TestContext.Current.CancellationToken).GetRunResult();
-        result.Diagnostics.ShouldBeEmpty();
+        result.Diagnostics.Where(diagnostic => diagnostic.Id != "CRTTD001").ShouldBeEmpty();
         Encoding.UTF8.GetBytes(result.GeneratedTrees.Single().GetText(TestContext.Current.CancellationToken).ToString()).ShouldEqual(expected.ToArray());
     }
 }

@@ -15,7 +15,17 @@ internal static class DiscoveryOutput
     /// <param name="references">Referenced assembly facts.</param>
     /// <param name="excludeObsolete">Whether to omit obsolete types from references.</param>
     /// <returns>The generated source.</returns>
-    public static string Build(IEnumerable<DiscoveredType> currentTypes, IEnumerable<ReferenceDiscovery> references, bool excludeObsolete)
+    public static string Build(IEnumerable<DiscoveredType> currentTypes, IEnumerable<ReferenceDiscovery> references, bool excludeObsolete) =>
+        BuildWithAmbiguities(currentTypes, references, excludeObsolete).Source;
+
+    /// <summary>
+    /// Builds the generated source together with the convention candidates omitted as ambiguous.
+    /// </summary>
+    /// <param name="currentTypes">Current assembly types.</param>
+    /// <param name="references">Referenced assembly facts.</param>
+    /// <param name="excludeObsolete">Whether to omit obsolete types from references.</param>
+    /// <returns>The generated source and the ambiguity observations.</returns>
+    public static DiscoveryResult BuildWithAmbiguities(IEnumerable<DiscoveredType> currentTypes, IEnumerable<ReferenceDiscovery> references, bool excludeObsolete)
     {
         var referenceArray = references.ToArray();
         var identities = new HashSet<string>(referenceArray.Select(static reference => reference.Identity), StringComparer.Ordinal);
@@ -44,7 +54,10 @@ internal static class DiscoveryOutput
         var preserved = symbols.Where(type => implementations.Contains(type.Expression) && type.PreserveConstructors)
             .Select(static type => type.Expression).Distinct().OrderBy(static name => name, StringComparer.Ordinal);
         var experimentalIds = symbols.SelectMany(static type => type.ExperimentalIds).Distinct().OrderBy(static id => id, StringComparer.Ordinal).ToImmutableArray();
-        return GeneratedSourceBuilder.BuildFromNames(
+        var ambiguities = GetAmbiguities(types, ambiguousNames, excludeObsolete, identities)
+            .Concat(GetAmbiguities(packageTypes, ambiguousNames, excludeObsolete))
+            .OrderBy(static ambiguity => ambiguity.Service, StringComparer.Ordinal).ToImmutableArray();
+        var source = GeneratedSourceBuilder.BuildFromNames(
             [.. types.Select(static type => type.Expression).OrderBy(static name => name, StringComparer.Ordinal)],
             contracts,
             bindings,
@@ -54,6 +67,7 @@ internal static class DiscoveryOutput
             [.. types.Where(static type => type.IsEnum).Select(static type => type.Expression).OrderBy(static name => name, StringComparer.Ordinal)],
             ownTypes,
             ownTypes.Overlaps(referencedNames));
+        return new DiscoveryResult(source, new EquatableArray<ConventionAmbiguity>(ambiguities));
     }
 
     static ImmutableArray<(string ContractExpression, ImmutableArray<string> ImplementorExpressions)> GetContracts(
@@ -82,6 +96,35 @@ internal static class DiscoveryOutput
                 yield return (matches[0].Expression, type.Expression, type.Lifetime);
             }
         }
+    }
+
+    static IEnumerable<ConventionAmbiguity> GetAmbiguities(
+        DiscoveredType[] symbols, HashSet<string> ambiguousNames, bool excludeObsolete, HashSet<string>? identities = null)
+    {
+        var eligible = symbols.Where(static type => !type.IgnoreConvention).ToArray();
+        var counts = eligible.SelectMany(static type => type.Interfaces).GroupBy(static contract => contract.Key)
+            .ToDictionary(static group => group.Key, static group => group.Count());
+        var services = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var type in eligible.Where(static type => type.IsImplementation))
+        {
+            var matches = type.Interfaces.Where(contract => contract.Matches && (identities is null || contract.Accessible) &&
+                CanReference((contract.Expression, contract.Assembly, contract.IsObsolete), ambiguousNames, identities, excludeObsolete)).ToArray();
+            if (matches.Length == 1 && counts[matches[0].Key] > 1)
+            {
+                services[matches[0].Key] = matches[0].Expression;
+            }
+        }
+
+        return services.Select(service =>
+        {
+            var implementations = eligible
+                .Where(type => type.Interfaces.Any(contract => contract.Key == service.Key))
+                .Select(static type => type.Expression)
+                .Distinct()
+                .OrderBy(static name => name, StringComparer.Ordinal)
+                .ToImmutableArray();
+            return new ConventionAmbiguity(service.Value, new EquatableArray<string>(implementations));
+        });
     }
 
     static bool CanReference((string Expression, string Assembly, bool IsObsolete) type, HashSet<string> ambiguousNames, HashSet<string>? identities, bool excludeObsolete) =>

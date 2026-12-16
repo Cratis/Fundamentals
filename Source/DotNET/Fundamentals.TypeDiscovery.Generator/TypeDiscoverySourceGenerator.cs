@@ -12,6 +12,17 @@ namespace Cratis.Fundamentals.TypeDiscovery.Generator;
 [Generator]
 public sealed class TypeDiscoverySourceGenerator : IIncrementalGenerator
 {
+    /// <summary>
+    /// Diagnostic reported when convention candidates are omitted because more than one implementation competes.
+    /// </summary>
+    internal static readonly DiagnosticDescriptor AmbiguousConventionDescriptor = new(
+        "CRTTD001",
+        "Convention binding omitted as ambiguous",
+        "No convention binding was generated for '{0}' because several implementations compete: {1}",
+        "Cratis.TypeDiscovery",
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
     /// <inheritdoc/>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -34,10 +45,17 @@ public sealed class TypeDiscoverySourceGenerator : IIncrementalGenerator
             .Select(static (input, _) =>
             {
                 var ((current, referenced), exclude) = input;
-                return DiscoveryOutput.Build(current.Select(static type => type!), referenced, exclude);
+                return DiscoveryOutput.BuildWithAmbiguities(current.Select(static type => type!), referenced, exclude);
             })
             .WithTrackingName("TypeDiscoverySource");
-        context.RegisterSourceOutput(source, static (productionContext, text) => productionContext.AddSource("GeneratedTypeDiscoveryProvider.g.cs", text));
+        context.RegisterSourceOutput(source, static (productionContext, result) =>
+        {
+            productionContext.AddSource("GeneratedTypeDiscoveryProvider.g.cs", result.Source);
+            foreach (var ambiguity in result.Ambiguities)
+            {
+                productionContext.ReportDiagnostic(Diagnostic.Create(AmbiguousConventionDescriptor, Location.None, ambiguity.Service, string.Join(", ", ambiguity.Implementations)));
+            }
+        });
     }
 
     static DiscoveredType? DiscoverCurrentType(GeneratorSyntaxContext context, CancellationToken cancellationToken)
