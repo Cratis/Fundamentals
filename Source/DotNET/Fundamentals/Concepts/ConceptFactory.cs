@@ -41,9 +41,10 @@ public static class ConceptFactory
         value = TypeConversion.Convert(creator.ValueType, value);
         var instance = creator.Create(value);
 
-        // The constructor normally already assigned the value. Only fall back to reflection when it did not end up
-        // holding exactly the converted value (for instance a derived concept that normalizes it).
-        if (instance is not IConceptValueAccessor accessor || !Equals(accessor.ValueAsObject, value))
+        // Value equality can hide a change in representation (for example, a DateTimeOffset normalized to UTC).
+        // Assign value types without boxing the constructor's result, and skip assignment only for identical references.
+        var accessor = creator.ValueType.IsValueType ? null : instance as IConceptValueAccessor;
+        if (accessor is null || !ReferenceEquals(accessor.ValueAsObject, value))
         {
             ConceptMap.GetValuePropertyInfo(type).SetValue(instance, value, null);
         }
