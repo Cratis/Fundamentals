@@ -41,6 +41,7 @@ class Projection {
 - Values are deserialized using the second generic argument, the same way a value of that type is read
   anywhere else — so `String`, `Number` and `Boolean` come back as primitives, a `ConceptAs` type comes
   back wrapped, and a type with a registered converter goes through it.
+- A `Guid`, `DateOnly`, `TimeOnly` or `TimeSpan` key is written as its plain canonical string, as a C# dictionary writes it, and read back as that type. Keys written with surrounding JSON quotes by earlier versions are still read. A key that is not a valid value of the type throws an `Error`.
 - Lookup with a new key instance works when key content is equal.
 - With the built-in `Date` converter, ISO keys that differ below a millisecond remain distinct and retain their precision when written back. The keys are still `Date` instances. Use the keys returned by `entries()` to look up sub-millisecond instants; a new `Date` cannot represent that precision.
 
