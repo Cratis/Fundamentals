@@ -198,13 +198,6 @@ jobs:
         run: |
           git reset --hard
 
-      - name: Trigger Documentation Build
-        uses: peter-evans/repository-dispatch@ff45666b9427631e3450c54a1bcbee4d9ff4d7c0 # v3
-        with:
-          token: ${{ secrets.PAT_DOCUMENTATION }}
-          repository: cratis/documentation
-          event-type: build-docs
-          
       - name: Trigger Dependency Updates on Sample Repository
         uses: peter-evans/repository-dispatch@ff45666b9427631e3450c54a1bcbee4d9ff4d7c0 # v3
         with:
