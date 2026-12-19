@@ -5,16 +5,16 @@ description: Cratis Fundamentals Point represents a geographic location in .NET 
 
 ## What is a Point?
 
-A Point represents a single geographic location on Earth's surface defined by a longitude and latitude pair.
+A `Point` is one geographic location, defined by a longitude and a latitude. Use it for discrete locations such as addresses, landmarks and device positions. For a path or an area, use a [LineString](linestring.md) or a [Polygon](polygon.md).
 
-- **Longitude** (east-west position): ranges from -180° to 180°
-- **Latitude** (north-south position): ranges from -90° to 90°
+- **Longitude** (east-west position) normally ranges from -180 to 180 degrees.
+- **Latitude** (north-south position) normally ranges from -90 to 90 degrees.
 
-Use Points to represent discrete locations like addresses, landmarks, device positions, or any fixed geographic location.
+`Point` is a positional record, `record Point(double Longitude, double Latitude)`, in the `Cratis.Geospatial` namespace. It stores the two numbers and does nothing else: it does not check those ranges, and it has no distance, bearing or containment methods. Do that math with a geospatial library of your choice.
 
 ## Creating a Point
 
-Create a Point with longitude and latitude:
+Longitude is the first argument and latitude the second. This is the opposite of the "latitude, longitude" order that many map tools display, so check the order when you copy coordinates from one:
 
 ```csharp
 using Cratis.Geospatial;
@@ -24,9 +24,9 @@ Console.WriteLine($"Longitude: {location.Longitude}"); // 10.5
 Console.WriteLine($"Latitude: {location.Latitude}");   // 20.3
 ```
 
-The first parameter is **longitude**, the second is **latitude**.
+Because the type does not validate, `new Point(200, 100)` is accepted. If your data can be out of range, check it before you create the `Point`.
 
-## Using Points in Models
+## Using Points in models
 
 Points work as properties in domain models and records:
 
@@ -44,20 +44,35 @@ public record Location(
 );
 ```
 
-## Accessing Coordinates
+## Comparing and changing a Point
 
-Once you have a Point, access its coordinates:
+A `Point` is a record, so two points with the same longitude and latitude are equal, and you create a changed copy with `with`. You can also deconstruct it:
 
 ```csharp
-var point = new Point(10.5, 20.3);
+var a = new Point(10.5, 20.3);
+var b = new Point(10.5, 20.3);
+Console.WriteLine(a == b); // True
 
-var lng = point.Longitude;
-var lat = point.Latitude;
-
-// Create a new Point from existing coordinates
-var adjusted = new Point(lng + 0.1, lat + 0.1);
+var moved = a with { Longitude = a.Longitude + 0.1 };
+var (longitude, latitude) = moved;
 ```
+
+Equality compares the `double` values exactly, so points computed through different arithmetic can differ in the last digits.
 
 ## Serialization
 
-Points automatically serialize to GeoJSON format. See [Geospatial Serialization](../serialization/geospatial.md) for details on JSON handling.
+`Cratis.Json.Globals.JsonSerializerOptions` includes `PointJsonConverter`, which writes a GeoJSON `Point` geometry with coordinates in longitude, latitude order:
+
+```csharp
+using System.Text.Json;
+using Cratis.Json;
+
+var json = JsonSerializer.Serialize(new Point(10.5, 20.3), Globals.JsonSerializerOptions);
+// {"type":"Point","coordinates":[10.5,20.3]}
+
+var point = JsonSerializer.Deserialize<Point>(json, Globals.JsonSerializerOptions);
+```
+
+The converter is not attached to the type. With other `JsonSerializerOptions`, `System.Text.Json` serializes `Point` as a plain object with `Longitude` and `Latitude` properties, which is not GeoJSON.
+
+Reading throws a `JsonException` when the JSON is not an object, when `type` is not `"Point"`, or when `coordinates` does not hold exactly two numbers. It does not check the coordinate ranges. See [Geospatial Serialization](../serialization/geospatial.md) for manual converter configuration and the other geometry types.
