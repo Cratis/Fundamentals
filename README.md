@@ -1,4 +1,4 @@
-# Fundamentals
+# Cratis Fundamentals
 
 The shared building blocks beneath the Cratis stack — concepts, serialization, dependency injection, and type discovery for .NET and TypeScript, with typed concepts and codecs for Go.
 
