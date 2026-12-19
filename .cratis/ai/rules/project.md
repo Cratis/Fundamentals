@@ -1,3 +1,5 @@
+First, read the shared rules at `.cratis/ai/rules/general.md` from the repository root.
+
 # Fundamentals — project context
 
 The shared building blocks beneath the Cratis stack: concepts, serialization,
