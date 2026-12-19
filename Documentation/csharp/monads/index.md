@@ -81,6 +81,8 @@ Change the assignment to `Option<string> timeout = Option<string>.None();` and t
 
 You do not need functional-programming terminology to use these APIs. The chapter uses “monads” as the family name; the examples rely on explicit case handling through `TryGet…`, `Match`, and `Switch`. There is no automatic chaining or propagation between the three types.
 
+Each type also has accessors that do not depend on OneOf case numbering: `GetValue`, `GetResult`, `GetError` and `GetException` for the active case (they throw `InvalidOperationException` when another case is active), `TryGetValueCase`, `TryGetResultCase`, `TryGetErrorCase`, `TryGetExceptionCase`, `TryGetSuccessCase` and `TryGetNoneCase`, and `MatchCase` / `SwitchCase`, where an empty case receives a `Unit`. Prefer them to `AsT0`, `AsT1` and `AsT2` in new code; deprecation of the OneOf-specific constructors and conversions is planned for the next major release.
+
 ## Keep the contract as small as the problem
 
 Use a nullable value when absence is already clear and callers do not benefit from a separate case. Use a normal return value when the operation has only one meaningful outcome. For expected invalid input, a `TryParse`-style API may avoid exceptions entirely.
