@@ -58,6 +58,11 @@ public static class JsonValueExtensions
     /// <returns>The converted type.</returns>
     public static object? ToTargetTypeValue(this JsonValue value, Type targetType)
     {
+        if (targetType is null)
+        {
+            return null;
+        }
+
         var types = value.GetType().GetGenericArguments();
         var sourceType = targetType;
         if (types.Length == 1)
@@ -90,6 +95,10 @@ public static class JsonValueExtensions
         if (input.IsConcept())
         {
             input = input.GetConceptValue();
+            if (input is null)
+            {
+                return null;
+            }
         }
 
         return _jsonValueCreators.TryGetValue(input.GetType(), out var creator) ? creator(input) : null;
