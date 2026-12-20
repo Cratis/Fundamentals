@@ -6,6 +6,8 @@ import { Constructor } from './Constructor';
 import { Field } from './Field';
 import { getOwnDecoratorFieldsForType } from './fieldDecoratorMetadata';
 
+const isInheritanceRoot = (type: Constructor): boolean => type === (Function.prototype as unknown) || type === Object;
+
 /**
  * Represents a system working with fields on types.
  */
@@ -28,7 +30,7 @@ export class Fields {
         // same name.
         const chain: Constructor[] = [];
         let current: Constructor | undefined = target;
-        while (current && current !== Function.prototype && current !== Object) {
+        while (current && !isInheritanceRoot(current)) {
             chain.push(current);
             current = Object.getPrototypeOf(current) as Constructor | undefined;
         }

@@ -96,7 +96,7 @@ internal sealed class SubscriberScopedTransformingSubject<TSource, TResult>(Func
     {
         lock (_gate)
         {
-            if (Finished || generation.Closed || !generation.Replay.TryEnter()) return;
+            if (!IsAdmitting(generation) || !generation.Replay.TryEnter()) return;
         }
         try
         {
@@ -142,7 +142,7 @@ internal sealed class SubscriberScopedTransformingSubject<TSource, TResult>(Func
         lock (_gate)
         {
             generation.Consumers--;
-            if (generation.Consumers != 0 || generation.Closed || Finished) return;
+            if (generation.Consumers != 0 || !IsAdmitting(generation)) return;
 
             // Retire before external disposal: a replacement never shares this connection or replay.
             generation.Closed = true;
@@ -152,6 +152,11 @@ internal sealed class SubscriberScopedTransformingSubject<TSource, TResult>(Func
         try { generation.Connection.Dispose(); }
         finally { generation.Replay.Retire(); }
     }
+
+    /// <summary>Whether the owner and generation still admit work; call only while holding the gate.</summary>
+    /// <param name="generation">Generation to test.</param>
+    /// <returns>True when neither the owner nor the generation has finished.</returns>
+    bool IsAdmitting(TransformingSubjectGeneration<TSource, TResult> generation) => !Finished && !generation.Closed;
 
     void Connect(TransformingSubjectGeneration<TSource, TResult> generation)
     {
