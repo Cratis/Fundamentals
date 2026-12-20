@@ -17,6 +17,39 @@ public static class JsonValueExtensions
     /// </summary>
     public static readonly TimeOnly Noon = new(12, 0, 0);
 
+    static readonly Dictionary<Type, Func<object, JsonValue?>> _jsonValueCreators = CreateJsonValueCreators();
+
+    static readonly Dictionary<Type, Func<JsonValue, Type, object>> _specialReaders = new()
+    {
+        [typeof(Guid)] = (v, sourceType) => sourceType == typeof(string) ? Guid.Parse(v.GetValue<string>()) : v.GetValue<Guid>(),
+        [typeof(DateTimeOffset)] = ToDateTimeOffset,
+        [typeof(DateOnly)] = (v, sourceType) => sourceType == typeof(DateTime)
+            ? DateOnly.FromDateTime(v.GetValue<DateTime>())
+            : DateOnly.Parse(v.GetValue<string>()),
+        [typeof(TimeOnly)] = (v, sourceType) => sourceType == typeof(DateTime)
+            ? TimeOnly.FromDateTime(v.GetValue<DateTime>())
+            : TimeOnly.Parse(v.GetValue<string>()),
+        [typeof(TimeSpan)] = (v, _) => TimeSpan.Parse(v.GetValue<string>()),
+        [typeof(byte[])] = (v, _) => Convert.FromBase64String(v.GetValue<string>())
+    };
+
+    static readonly Dictionary<TypeCode, Func<JsonValue, Type, object>> _primitiveReaders = new()
+    {
+        [TypeCode.Int16] = (v, _) => v.GetValue<short>(),
+        [TypeCode.UInt16] = (v, _) => v.GetValue<ushort>(),
+        [TypeCode.Int32] = (v, _) => v.GetValue<int>(),
+        [TypeCode.UInt32] = (v, _) => v.GetValue<uint>(),
+        [TypeCode.Int64] = (v, _) => v.GetValue<long>(),
+        [TypeCode.UInt64] = (v, _) => v.GetValue<ulong>(),
+        [TypeCode.Byte] = (v, _) => v.GetValue<byte>(),
+        [TypeCode.Single] = (v, sourceType) => sourceType == typeof(double)
+            ? Convert.ChangeType(v.GetValue<double>(), typeof(float))
+            : v.GetValue<float>(),
+        [TypeCode.Double] = (v, _) => v.GetValue<double>(),
+        [TypeCode.Decimal] = (v, _) => v.GetValue<decimal>(),
+        [TypeCode.DateTime] = (v, _) => v.GetValue<DateTime>()
+    };
+
     /// <summary>
     /// Convert a <see cref="JsonValue"/> to a specific <see cref="Type"/>.
     /// </summary>
@@ -32,104 +65,12 @@ public static class JsonValueExtensions
             sourceType = types[0];
         }
 
-        switch (Type.GetTypeCode(targetType))
+        if (_primitiveReaders.TryGetValue(Type.GetTypeCode(targetType), out var reader))
         {
-            case TypeCode.Int16:
-                return value.GetValue<short>();
-
-            case TypeCode.UInt16:
-                return value.GetValue<ushort>();
-
-            case TypeCode.Int32:
-                return value.GetValue<int>();
-
-            case TypeCode.UInt32:
-                return value.GetValue<uint>();
-
-            case TypeCode.Int64:
-                return value.GetValue<long>();
-
-            case TypeCode.UInt64:
-                return value.GetValue<ulong>();
-
-            case TypeCode.Single:
-                if (sourceType == typeof(double))
-                {
-                    var result = value.GetValue<double>();
-                    return Convert.ChangeType(result, typeof(float));
-                }
-                return value.GetValue<float>();
-
-            case TypeCode.Double:
-                return value.GetValue<double>();
-
-            case TypeCode.Decimal:
-                return value.GetValue<decimal>();
-
-            case TypeCode.DateTime:
-                return value.GetValue<DateTime>();
-
-            case TypeCode.Byte:
-                return value.GetValue<byte>();
+            return reader(value, sourceType);
         }
 
-        if (targetType == typeof(Guid))
-        {
-            if (sourceType == typeof(string))
-            {
-                return Guid.Parse(value.GetValue<string>());
-            }
-            return value.GetValue<Guid>();
-        }
-
-        if (targetType == typeof(DateTimeOffset))
-        {
-            if (sourceType == typeof(DateTime))
-            {
-                var actualValue = value.GetValue<DateTime>();
-                var utc = DateTime.SpecifyKind(actualValue, DateTimeKind.Utc);
-                return (DateTimeOffset)utc;
-            }
-
-            return value.GetValue<DateTimeOffset>();
-        }
-
-        if (targetType == typeof(DateOnly))
-        {
-            if (sourceType == typeof(DateTime))
-            {
-                return DateOnly.FromDateTime(value.GetValue<DateTime>());
-            }
-
-            return DateOnly.Parse(value.GetValue<string>());
-        }
-
-        if (targetType == typeof(TimeOnly))
-        {
-            if (sourceType == typeof(DateTime))
-            {
-                return TimeOnly.FromDateTime(value.GetValue<DateTime>());
-            }
-
-            return TimeOnly.Parse(value.GetValue<string>());
-        }
-
-        if (targetType == typeof(TimeSpan))
-        {
-            if (sourceType == typeof(string))
-            {
-                return TimeSpan.Parse(value.GetValue<string>());
-            }
-
-            return TimeSpan.Parse(value.GetValue<string>());
-        }
-
-        if (targetType == typeof(byte[]))
-        {
-            return Convert.FromBase64String(value.GetValue<string>());
-        }
-
-        return null;
+        return ToSpecialTargetTypeValue(value, targetType, sourceType);
     }
 
     /// <summary>
@@ -151,66 +92,45 @@ public static class JsonValueExtensions
             input = input.GetConceptValue();
         }
 
-        switch (input)
+        return _jsonValueCreators.TryGetValue(input.GetType(), out var creator) ? creator(input) : null;
+    }
+
+    static object? ToSpecialTargetTypeValue(JsonValue value, Type targetType, Type sourceType) =>
+        _specialReaders.TryGetValue(targetType, out var reader) ? reader(value, sourceType) : null;
+
+    static object ToDateTimeOffset(JsonValue value, Type sourceType)
+    {
+        if (sourceType == typeof(DateTime))
         {
-            case short actualValue:
-                return JsonValue.Create<short>(actualValue);
-
-            case ushort actualValue:
-                return JsonValue.Create<ushort>(actualValue);
-
-            case int actualValue:
-                return JsonValue.Create<int>(actualValue);
-
-            case uint actualValue:
-                return JsonValue.Create<uint>(actualValue);
-
-            case long actualValue:
-                return JsonValue.Create<long>(actualValue);
-
-            case ulong actualValue:
-                return JsonValue.Create<ulong>(actualValue);
-
-            case float actualValue:
-                return JsonValue.Create<float>(actualValue);
-
-            case double actualValue:
-                return JsonValue.Create<double>(actualValue);
-
-            case decimal actualValue:
-                return JsonValue.Create<decimal>(actualValue);
-
-            case bool actualValue:
-                return JsonValue.Create<bool>(actualValue);
-
-            case byte actualValue:
-                return JsonValue.Create<byte>(actualValue);
-
-            case string actualValue:
-                return JsonValue.Create<string>(actualValue);
-
-            case TimeSpan actualValue:
-                return JsonValue.Create(actualValue.ToString());
-
-            case DateTime actualValue:
-                return JsonValue.Create<DateTime>(actualValue);
-
-            case DateTimeOffset actualValue:
-                return JsonValue.Create<DateTimeOffset>(actualValue);
-
-            case DateOnly actualValue:
-                return JsonValue.Create<DateTime>(actualValue.ToDateTime(Noon));
-
-            case TimeOnly actualValue:
-                return JsonValue.Create<DateTime>(DateTime.MinValue.Add(actualValue.ToTimeSpan()));
-
-            case Guid actualValue:
-                return JsonValue.Create<Guid>(actualValue);
-
-            case byte[] actualValue:
-                return JsonValue.Create(Convert.ToBase64String(actualValue));
+            var utc = DateTime.SpecifyKind(value.GetValue<DateTime>(), DateTimeKind.Utc);
+            return (DateTimeOffset)utc;
         }
 
-        return null;
+        return value.GetValue<DateTimeOffset>();
     }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "All JsonValue.Create<T> calls use well-known BCL types that are never trimmed.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "All JsonValue.Create<T> calls use well-known BCL types that are safe for AOT.")]
+    static Dictionary<Type, Func<object, JsonValue?>> CreateJsonValueCreators() => new()
+    {
+        [typeof(short)] = v => JsonValue.Create<short>((short)v),
+        [typeof(ushort)] = v => JsonValue.Create<ushort>((ushort)v),
+        [typeof(int)] = v => JsonValue.Create<int>((int)v),
+        [typeof(uint)] = v => JsonValue.Create<uint>((uint)v),
+        [typeof(long)] = v => JsonValue.Create<long>((long)v),
+        [typeof(ulong)] = v => JsonValue.Create<ulong>((ulong)v),
+        [typeof(float)] = v => JsonValue.Create<float>((float)v),
+        [typeof(double)] = v => JsonValue.Create<double>((double)v),
+        [typeof(decimal)] = v => JsonValue.Create<decimal>((decimal)v),
+        [typeof(bool)] = v => JsonValue.Create<bool>((bool)v),
+        [typeof(byte)] = v => JsonValue.Create<byte>((byte)v),
+        [typeof(string)] = v => JsonValue.Create<string>((string)v),
+        [typeof(TimeSpan)] = v => JsonValue.Create(((TimeSpan)v).ToString()),
+        [typeof(DateTime)] = v => JsonValue.Create<DateTime>((DateTime)v),
+        [typeof(DateTimeOffset)] = v => JsonValue.Create<DateTimeOffset>((DateTimeOffset)v),
+        [typeof(DateOnly)] = v => JsonValue.Create<DateTime>(((DateOnly)v).ToDateTime(Noon)),
+        [typeof(TimeOnly)] = v => JsonValue.Create<DateTime>(DateTime.MinValue.Add(((TimeOnly)v).ToTimeSpan())),
+        [typeof(Guid)] = v => JsonValue.Create<Guid>((Guid)v),
+        [typeof(byte[])] = v => JsonValue.Create(Convert.ToBase64String((byte[])v))
+    };
 }
