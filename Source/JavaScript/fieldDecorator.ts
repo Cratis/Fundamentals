@@ -21,10 +21,36 @@ const isFieldOptions = (value: boolean | fieldOptions | undefined): value is fie
     return typeof value === 'object' && value !== null;
 };
 
+const resolveOptions = (
+    enumerableOrOptions: boolean | fieldOptions | undefined,
+    derivatives: Constructor[] | undefined,
+    genericArguments: Constructor[] | undefined) => {
+    if (isFieldOptions(enumerableOrOptions)) {
+        return {
+            enumerable: enumerableOrOptions.enumerable || false,
+            derivatives: enumerableOrOptions.derivatives || [],
+            genericArguments: enumerableOrOptions.genericArguments || []
+        };
+    }
+
+    return {
+        enumerable: enumerableOrOptions || false,
+        derivatives: derivatives || [],
+        genericArguments: genericArguments || []
+    };
+};
+
+const standardContextProblem = (context: StandardFieldDecoratorContext): string | undefined => {
+    if (context.kind !== 'field') return '@field can only decorate fields';
+    if (context.static) return '@field cannot decorate static fields';
+    if (context.private) return '@field cannot decorate private fields';
+    if (typeof context.name !== 'string') return '@field cannot decorate symbol-named fields';
+    if (!context.metadata) return '@field requires standard decorator metadata support';
+    return undefined;
+};
+
 export function field(targetType: Constructor, enumerableOrOptions?: boolean | fieldOptions, derivatives?: Constructor[], genericArguments?: Constructor[]) {
-    const enumerable = isFieldOptions(enumerableOrOptions) ? (enumerableOrOptions.enumerable || false) : (enumerableOrOptions || false);
-    const actualDerivatives = isFieldOptions(enumerableOrOptions) ? (enumerableOrOptions.derivatives || []) : (derivatives || []);
-    const actualGenericArguments = isFieldOptions(enumerableOrOptions) ? (enumerableOrOptions.genericArguments || []) : (genericArguments || []);
+    const { enumerable, derivatives: actualDerivatives, genericArguments: actualGenericArguments } = resolveOptions(enumerableOrOptions, derivatives, genericArguments);
 
     function decorator(target: object, propertyKey: string): void;
     function decorator(initialValue: undefined, context: StandardFieldDecoratorContext): void;
@@ -39,15 +65,12 @@ export function field(targetType: Constructor, enumerableOrOptions?: boolean | f
     }
 
     function addStandardField(context: StandardFieldDecoratorContext): void {
-        if (context.kind !== 'field') throw new TypeError('@field can only decorate fields');
-        if (context.static) throw new TypeError('@field cannot decorate static fields');
-        if (context.private) throw new TypeError('@field cannot decorate private fields');
-        if (typeof context.name !== 'string') throw new TypeError('@field cannot decorate symbol-named fields');
-        if (!context.metadata) throw new TypeError('@field requires standard decorator metadata support');
+        const problem = standardContextProblem(context);
+        if (problem) throw new TypeError(problem);
 
         addFieldToDecoratorMetadata(
-            context.metadata,
-            new Field(context.name, targetType, enumerable, actualDerivatives, actualGenericArguments));
+            context.metadata!,
+            new Field(context.name as string, targetType, enumerable, actualDerivatives, actualGenericArguments));
     }
 
     function addLegacyField(target: object | undefined, propertyKey: string | symbol): void {
