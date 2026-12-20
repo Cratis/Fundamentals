@@ -62,78 +62,98 @@ public static class ServiceCollectionExtensions
     /// <param name="services"><see cref="IServiceCollection"/> to add to.</param>
     /// <param name="observer">Optional decision observer.</param>
     /// <returns><see cref="IServiceCollection"/> for continuation.</returns>
-    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection-based convention scanning is a compatibility fallback when generated metadata is unavailable.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Reflection-based convention scanning is a compatibility fallback when generated metadata is unavailable.")]
     internal static IServiceCollection AddBindingsByConventionUsingReflectionFallback(IServiceCollection services, Action<ConventionBindingDecision>? observer)
     {
         var types = Types.Types.Instance;
         var nonIgnoredTypes = types.All.Where(type => !ShouldIgnoreConvention(type)).ToArray();
-
-        static bool convention(Type i, Type t) => i.Namespace == t.Namespace && i.Name == $"I{t.Name}";
-
         var reportedAmbiguities = new HashSet<Type>();
         var conventionBasedTypes = types.All
-            .Where(_ =>
-            {
-                if (ShouldIgnoreConvention(_))
-                {
-                    return false;
-                }
-
-                var interfaces = _.GetInterfaces();
-                if (interfaces.Length > 0)
-                {
-                    var conventionInterface = interfaces.SingleOrDefault(i => convention(i, _));
-                    if (conventionInterface != default)
-                    {
-                        var competitors = nonIgnoredTypes.Where(type => type.HasInterface(conventionInterface)).ToArray();
-                        if (competitors.Length == 1)
-                        {
-                            return true;
-                        }
-
-                        if (observer is not null && reportedAmbiguities.Add(conventionInterface))
-                        {
-                            observer(new ConventionBindingDecision(
-                                Identity(conventionInterface),
-                                [.. competitors.Select(Identity)],
-                                null,
-                                ConventionBindingSource.Reflection,
-                                ConventionBindingReason.Ambiguous));
-                        }
-
-                        return false;
-                    }
-                }
-                return false;
-            });
+            .Where(_ => HasUnambiguousConventionInterface(_, nonIgnoredTypes, reportedAmbiguities, observer));
 
         foreach (var conventionBasedType in conventionBasedTypes)
         {
-            var interfaceToBind = types.All.First(_ => _.IsInterface && convention(_, conventionBasedType));
-            var lifetime = GetServiceLifetime(conventionBasedType);
-            if (services.Any(_ => _.ServiceType == interfaceToBind))
-            {
-                Report(observer, interfaceToBind, conventionBasedType, lifetime, ConventionBindingSource.Reflection, ConventionBindingReason.ExistingRegistration);
-                continue;
-            }
-
-            if (conventionBasedType.IsAbstract)
-            {
-                Report(observer, interfaceToBind, conventionBasedType, lifetime, ConventionBindingSource.Reflection, ConventionBindingReason.AbstractSkipped);
-                continue;
-            }
-
-            _ = lifetime switch
-            {
-                ServiceLifetime.Singleton => services.AddSingleton(interfaceToBind, conventionBasedType),
-                ServiceLifetime.Scoped => services.AddScoped(interfaceToBind, conventionBasedType),
-                _ => services.AddTransient(interfaceToBind, conventionBasedType)
-            };
-            Report(observer, interfaceToBind, conventionBasedType, lifetime, ConventionBindingSource.Reflection, ConventionBindingReason.Registered);
+            var interfaceToBind = types.All.First(_ => _.IsInterface && IsConventionInterface(_, conventionBasedType));
+            var binding = new ConventionServiceBinding(interfaceToBind, conventionBasedType, GetServiceLifetime(conventionBasedType));
+            RegisterReflectedConvention(services, binding, observer);
         }
 
         return services;
+    }
+
+    /// <summary>
+    /// Adds self bindings using reflection; exposed for specifications.
+    /// </summary>
+    /// <param name="services"><see cref="IServiceCollection"/> to add to.</param>
+    /// <returns><see cref="IServiceCollection"/> for continuation.</returns>
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Reflection-based convention scanning is a compatibility fallback when generated metadata is unavailable.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection-based convention scanning is a compatibility fallback when generated metadata is unavailable.")]
+    internal static IServiceCollection AddSelfBindingsUsingReflectionFallback(IServiceCollection services)
+    {
+        var candidates = Types.Types.Instance.All
+            .Where(_ => IsSelfBindingCandidate(_) && !services.Any(s => s.ServiceType == _))
+            .ToList();
+
+        candidates.ForEach(_ => RegisterWithLifetime(services, _, _, GetServiceLifetime(_)));
+
+        return services;
+    }
+
+    static bool IsConventionInterface(Type @interface, Type implementation) =>
+        @interface.Namespace == implementation.Namespace && @interface.Name == $"I{implementation.Name}";
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection-based convention scanning is a compatibility fallback when generated metadata is unavailable.")]
+    static bool HasUnambiguousConventionInterface(
+        Type type,
+        Type[] nonIgnoredTypes,
+        HashSet<Type> reportedAmbiguities,
+        Action<ConventionBindingDecision>? observer)
+    {
+        if (ShouldIgnoreConvention(type))
+        {
+            return false;
+        }
+
+        var conventionInterface = type.GetInterfaces().SingleOrDefault(i => IsConventionInterface(i, type));
+        if (conventionInterface is null)
+        {
+            return false;
+        }
+
+        var competitors = nonIgnoredTypes.Where(candidate => candidate.HasInterface(conventionInterface)).ToArray();
+        if (competitors.Length == 1)
+        {
+            return true;
+        }
+
+        if (observer is not null && reportedAmbiguities.Add(conventionInterface))
+        {
+            observer(new ConventionBindingDecision(
+                Identity(conventionInterface),
+                [.. competitors.Select(Identity)],
+                null,
+                ConventionBindingSource.Reflection,
+                ConventionBindingReason.Ambiguous));
+        }
+
+        return false;
+    }
+
+    static void RegisterReflectedConvention(IServiceCollection services, ConventionServiceBinding binding, Action<ConventionBindingDecision>? observer)
+    {
+        if (services.Any(_ => _.ServiceType == binding.ServiceType))
+        {
+            Report(observer, binding, ConventionBindingSource.Reflection, ConventionBindingReason.ExistingRegistration);
+            return;
+        }
+
+        if (binding.ImplementationType.IsAbstract)
+        {
+            Report(observer, binding, ConventionBindingSource.Reflection, ConventionBindingReason.AbstractSkipped);
+            return;
+        }
+
+        RegisterWithLifetime(services, binding.ServiceType, binding.ImplementationType, binding.Lifetime);
+        Report(observer, binding, ConventionBindingSource.Reflection, ConventionBindingReason.Registered);
     }
 
     static IServiceCollection AddBindingsByConventionObserved(IServiceCollection services, Action<ConventionBindingDecision>? observer)
@@ -147,17 +167,8 @@ public static class ServiceCollectionExtensions
 
     static string Identity(Type type) => type.AssemblyQualifiedName ?? type.FullName ?? type.Name;
 
-    static void Report(Action<ConventionBindingDecision>? observer, ConventionServiceBinding binding, ConventionBindingReason reason) =>
-        Report(observer, binding.ServiceType, binding.ImplementationType, binding.Lifetime, ConventionBindingSource.Generated, reason);
-
-    static void Report(
-        Action<ConventionBindingDecision>? observer,
-        Type service,
-        Type implementation,
-        ServiceLifetime lifetime,
-        ConventionBindingSource source,
-        ConventionBindingReason reason) =>
-        observer?.Invoke(new ConventionBindingDecision(Identity(service), [Identity(implementation)], lifetime, source, reason));
+    static void Report(Action<ConventionBindingDecision>? observer, ConventionServiceBinding binding, ConventionBindingSource source, ConventionBindingReason reason) =>
+        observer?.Invoke(new ConventionBindingDecision(Identity(binding.ServiceType), [Identity(binding.ImplementationType)], binding.Lifetime, source, reason));
 
     static void AddDiagnosticsInstrumentation(IServiceCollection services)
     {
@@ -165,14 +176,66 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(typeof(IActivitySource<>), typeof(UnkeyedActivitySource<>));
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Generated providers use DynamicDependency on their module initializer to preserve public instance constructors of bound non-static, non-abstract classes and structs that have them; implicit struct constructors have no IL member and are excluded. Hand-written providers must preserve their implementation types' public constructors themselves, for example with a matching DynamicDependency on kept code.")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Generated providers use DynamicDependency on their module initializer to preserve public instance constructors of bound non-static, non-abstract classes and structs that have them; implicit struct constructors have no IL member and are excluded. Hand-written providers must preserve their implementation types' public constructors themselves, for example with a matching DynamicDependency on kept code.")]
-    static bool TryAddGeneratedBindingsByConvention(IServiceCollection services, Action<ConventionBindingDecision>? observer)
+    static void RegisterWithLifetime(IServiceCollection services, Type serviceType, Type implementationType, ServiceLifetime lifetime)
+    {
+        _ = lifetime switch
+        {
+            ServiceLifetime.Singleton => services.AddSingleton(serviceType, implementationType),
+            ServiceLifetime.Scoped => services.AddScoped(serviceType, implementationType),
+            _ => services.AddTransient(serviceType, implementationType)
+        };
+    }
+
+    static bool TryAddGeneratedBindingsByConvention(IServiceCollection services, Action<ConventionBindingDecision>? observer) =>
+        TryAddGenerated(
+            services,
+            _ => _.ConventionServiceBindings,
+            (binding, registeredServiceTypes) =>
+            {
+                if (registeredServiceTypes.Contains(binding.ServiceType))
+                {
+                    Report(observer, binding, ConventionBindingSource.Generated, ConventionBindingReason.ExistingRegistration);
+                    return;
+                }
+
+                if (binding.ImplementationType.IsAbstract)
+                {
+                    Report(observer, binding, ConventionBindingSource.Generated, ConventionBindingReason.AbstractSkipped);
+                    return;
+                }
+
+                RegisterWithLifetime(services, binding.ServiceType, binding.ImplementationType, binding.Lifetime);
+                registeredServiceTypes.Add(binding.ServiceType);
+                Report(observer, binding, ConventionBindingSource.Generated, ConventionBindingReason.Registered);
+            });
+
+    static bool TryAddGeneratedSelfBindings(IServiceCollection services) =>
+        TryAddGenerated(
+            services,
+            _ => _.SelfBindings,
+            (binding, registeredServiceTypes) =>
+            {
+                if (registeredServiceTypes.Contains(binding.ImplementationType))
+                {
+                    return;
+                }
+
+                RegisterWithLifetime(services, binding.ImplementationType, binding.ImplementationType, binding.Lifetime);
+                registeredServiceTypes.Add(binding.ImplementationType);
+            });
+
+    static bool TryAddGenerated<TBinding>(
+        IServiceCollection services,
+        Func<ICanProvideConventionsForDependencyInjection, IEnumerable<TBinding>> selectBindings,
+        Action<TBinding, HashSet<Type>> register)
     {
         GeneratedTypeDiscoveryRegistry.EnsureProvidersRegistered();
 
         var generatedBindings = GeneratedTypeDiscoveryRegistry.Providers
             .OfType<ICanProvideConventionsForDependencyInjection>()
-            .SelectMany(_ => _.ConventionServiceBindings)
+            .SelectMany(selectBindings)
             .ToArray();
 
         if (generatedBindings.Length == 0)
@@ -183,94 +246,25 @@ public static class ServiceCollectionExtensions
         var registeredServiceTypes = new HashSet<Type>(services.Select(_ => _.ServiceType));
         foreach (var binding in generatedBindings)
         {
-            if (registeredServiceTypes.Contains(binding.ServiceType))
-            {
-                Report(observer, binding, ConventionBindingReason.ExistingRegistration);
-                continue;
-            }
-
-            if (binding.ImplementationType.IsAbstract)
-            {
-                Report(observer, binding, ConventionBindingReason.AbstractSkipped);
-                continue;
-            }
-
-            _ = binding.Lifetime switch
-            {
-                ServiceLifetime.Singleton => services.AddSingleton(binding.ServiceType, binding.ImplementationType),
-                ServiceLifetime.Scoped => services.AddScoped(binding.ServiceType, binding.ImplementationType),
-                _ => services.AddTransient(binding.ServiceType, binding.ImplementationType)
-            };
-            registeredServiceTypes.Add(binding.ServiceType);
-            Report(observer, binding, ConventionBindingReason.Registered);
+            register(binding, registeredServiceTypes);
         }
 
         return true;
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Generated providers use DynamicDependency on their module initializer to preserve public instance constructors of bound non-static, non-abstract classes and structs that have them; implicit struct constructors have no IL member and are excluded. Hand-written providers must preserve their implementation types' public constructors themselves, for example with a matching DynamicDependency on kept code.")]
-    static bool TryAddGeneratedSelfBindings(IServiceCollection services)
-    {
-        GeneratedTypeDiscoveryRegistry.EnsureProvidersRegistered();
-
-        var generatedBindings = GeneratedTypeDiscoveryRegistry.Providers
-            .OfType<ICanProvideConventionsForDependencyInjection>()
-            .SelectMany(_ => _.SelfBindings)
-            .ToArray();
-
-        if (generatedBindings.Length == 0)
-        {
-            return false;
-        }
-
-        var registeredServiceTypes = new HashSet<Type>(services.Select(_ => _.ServiceType));
-        foreach (var binding in generatedBindings)
-        {
-            if (registeredServiceTypes.Contains(binding.ImplementationType))
-            {
-                continue;
-            }
-
-            _ = binding.Lifetime switch
-            {
-                ServiceLifetime.Singleton => services.AddSingleton(binding.ImplementationType, binding.ImplementationType),
-                ServiceLifetime.Scoped => services.AddScoped(binding.ImplementationType, binding.ImplementationType),
-                _ => services.AddTransient(binding.ImplementationType, binding.ImplementationType)
-            };
-            registeredServiceTypes.Add(binding.ImplementationType);
-        }
-
-        return true;
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Reflection-based convention scanning is a compatibility fallback when generated metadata is unavailable.")]
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection-based convention scanning is a compatibility fallback when generated metadata is unavailable.")]
-    static IServiceCollection AddSelfBindingsUsingReflectionFallback(IServiceCollection services)
+    static bool IsSelfBindingCandidate(Type type)
     {
         const TypeAttributes staticType = TypeAttributes.Abstract | TypeAttributes.Sealed;
 
-        Types.Types.Instance.All.Where(_ =>
-            !_.Attributes.HasFlag(staticType) &&
-            !_.IsInterface &&
-            !_.IsAbstract &&
-            !ShouldIgnoreConvention(_) &&
-            !ShouldIgnoreNamespace(_.Namespace ?? string.Empty) &&
-            !HasConstructorWithUnresolvableParameters(_) &&
-            !HasConstructorWithRecordTypes(_) &&
-            !_.IsAssignableTo(typeof(Exception)) &&
-            !services.Any(s => s.ServiceType == _)).ToList().ForEach(_ =>
-        {
-#pragma warning disable SA1312 // Variable names should begin with lower-case letter
-            var __ = GetServiceLifetime(_) switch
-            {
-                ServiceLifetime.Singleton => services.AddSingleton(_, _),
-                ServiceLifetime.Scoped => services.AddScoped(_, _),
-                _ => services.AddTransient(_, _)
-            };
-#pragma warning restore SA1312 // Variable names should begin with lower-case letter
-        });
-
-        return services;
+        return !type.Attributes.HasFlag(staticType) &&
+            !type.IsInterface &&
+            !type.IsAbstract &&
+            !ShouldIgnoreConvention(type) &&
+            !ShouldIgnoreNamespace(type.Namespace ?? string.Empty) &&
+            !HasConstructorWithUnresolvableParameters(type) &&
+            !HasConstructorWithRecordTypes(type) &&
+            !type.IsAssignableTo(typeof(Exception));
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection-based convention scanning is a compatibility fallback when generated metadata is unavailable.")]
