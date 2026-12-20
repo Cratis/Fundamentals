@@ -62,46 +62,21 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Derived type JSON serialization uses types registered at startup that are safe for AOT.")]
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
     {
-        switch (value)
+        if (value is null)
         {
-            case null:
-                JsonSerializer.Serialize(writer, null!, options);
-                break;
-
-            default:
-                var type = value.GetType();
-                var properties = new Dictionary<string, (object? Value, Type SerializationType)>();
-
-                foreach (var included in GetIncludedProperties(type, options))
-                {
-                    var property = included.Property;
-                    var propertyValue = included.Get(value);
-                    if (included.ShouldIgnore(value, propertyValue))
-                    {
-                        continue;
-                    }
-
-                    var serializationType = HasDeclaredFamily(property.PropertyType)
-                        ? property.PropertyType
-                        : propertyValue?.GetType() ?? property.PropertyType;
-                    properties[property.Name.ToCamelCase()] = (propertyValue, serializationType);
-                }
-
-                var derivedTypeAttribute = type.GetCustomAttribute<DerivedTypeAttribute>();
-                if (derivedTypeAttribute is not null)
-                {
-                    properties[DerivedTypeIdProperty] = (derivedTypeAttribute.Identifier.ToString(), typeof(string));
-                }
-
-                writer.WriteStartObject();
-                foreach (var property in properties)
-                {
-                    writer.WritePropertyName(GetWritePropertyName(property.Key, options));
-                    JsonSerializer.Serialize(writer, property.Value.Value, property.Value.SerializationType, options);
-                }
-                writer.WriteEndObject();
-                break;
+            JsonSerializer.Serialize(writer, null!, options);
+            return;
         }
+
+        var properties = CollectProperties(value, options);
+
+        writer.WriteStartObject();
+        foreach (var property in properties)
+        {
+            writer.WritePropertyName(GetWritePropertyName(property.Key, options));
+            JsonSerializer.Serialize(writer, property.Value.Value, property.Value.SerializationType, options);
+        }
+        writer.WriteEndObject();
     }
 
     static bool TryGetDiscriminator(JsonElement element, JsonSerializerOptions options, out JsonElement value)
@@ -173,7 +148,7 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
         foreach (var property in typeInfo.Properties)
         {
             var name = namingPolicy?.GetConfiguredName(property.Name) ?? property.Name;
-            if (!names.Add(name) || (property.AssociatedParameter is { } parameter && !parameterPositions.Add(parameter.Position)))
+            if (!names.Add(name) || RepeatsParameterPosition(property, parameterPositions))
             {
                 return true;
             }
@@ -220,17 +195,23 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
         return new IncludedProperty(property, jsonProperty.Get, jsonProperty.ShouldSerialize, ignoreAttribute?.Condition ?? options.DefaultIgnoreCondition);
     }
 
+    static bool RepeatsParameterPosition(JsonPropertyInfo property, HashSet<int> parameterPositions) =>
+        property.AssociatedParameter is { } parameter && !parameterPositions.Add(parameter.Position);
+
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type members use serializer contracts for types preserved by the caller.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Derived type members use serializer contracts supported by the caller.")]
     static bool IgnoredAsReadOnly(JsonPropertyInfo property, JsonIgnoreAttribute? ignoreAttribute, JsonSerializerOptions options)
     {
-        if (!options.IgnoreReadOnlyProperties || property.Set is not null || ignoreAttribute?.Condition == JsonIgnoreCondition.Never)
+        if (!ReadOnlyIgnoreApplies(property, ignoreAttribute, options))
         {
             return false;
         }
 
         return options.GetTypeInfo(property.PropertyType).Kind is not (JsonTypeInfoKind.Enumerable or JsonTypeInfoKind.Dictionary);
     }
+
+    static bool ReadOnlyIgnoreApplies(JsonPropertyInfo property, JsonIgnoreAttribute? ignoreAttribute, JsonSerializerOptions options) =>
+        options.IgnoreReadOnlyProperties && property.Set is null && ignoreAttribute?.Condition != JsonIgnoreCondition.Never;
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Derived type JSON serialization accesses members of registered types that are preserved.")]
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Derived type JSON serialization accesses members of registered base types that are preserved.")]
@@ -251,6 +232,44 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
         return new string('_', prefixLength);
     }
 
+    static bool IsSearchExhausted(Type type, HashSet<Type> visitedTypes, int depth) =>
+        type == typeof(string) || depth >= 32 || !visitedTypes.Add(type);
+
+    static bool IsDictionaryDefinition(Type genericTypeDefinition) =>
+        genericTypeDefinition == typeof(IDictionary<,>) || genericTypeDefinition == typeof(IReadOnlyDictionary<,>);
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type JSON serialization uses types registered at startup that are preserved.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Derived type JSON serialization accesses well-known type properties that are preserved.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Derived type JSON serialization uses types registered at startup that are safe for AOT.")]
+    Dictionary<string, (object? Value, Type SerializationType)> CollectProperties(T value, JsonSerializerOptions options)
+    {
+        var type = value!.GetType();
+        var properties = new Dictionary<string, (object? Value, Type SerializationType)>();
+
+        foreach (var included in GetIncludedProperties(type, options))
+        {
+            var property = included.Property;
+            var propertyValue = included.Get(value);
+            if (included.ShouldIgnore(value, propertyValue))
+            {
+                continue;
+            }
+
+            var serializationType = HasDeclaredFamily(property.PropertyType)
+                ? property.PropertyType
+                : propertyValue?.GetType() ?? property.PropertyType;
+            properties[property.Name.ToCamelCase()] = (propertyValue, serializationType);
+        }
+
+        var derivedTypeAttribute = type.GetCustomAttribute<DerivedTypeAttribute>();
+        if (derivedTypeAttribute is not null)
+        {
+            properties[DerivedTypeIdProperty] = (derivedTypeAttribute.Identifier.ToString(), typeof(string));
+        }
+
+        return properties;
+    }
+
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Derived type JSON serialization uses types registered at startup that are preserved.")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Derived type JSON serialization uses types registered at startup that are safe for AOT.")]
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Derived type JSON serialization accesses well-known type properties that are preserved.")]
@@ -264,7 +283,7 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Declared property collection interfaces are preserved with the registered derived types.")]
     bool HasDeclaredFamily(Type type, HashSet<Type> visitedTypes, int depth)
     {
-        if (type == typeof(string) || depth >= 32 || !visitedTypes.Add(type))
+        if (IsSearchExhausted(type, visitedTypes, depth))
         {
             return false;
         }
@@ -279,10 +298,24 @@ public class DerivedTypeJsonConverter<T>(IDerivedTypes derivedTypes) : JsonConve
             return HasDeclaredFamily(type.GetElementType()!, visitedTypes, depth + 1);
         }
 
-        return type.GetInterfaces().Prepend(type).Any(candidate =>
-            candidate.IsGenericType &&
-            ((candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>) && HasDeclaredFamily(candidate.GetGenericArguments()[0], visitedTypes, depth + 1)) ||
-             ((candidate.GetGenericTypeDefinition() == typeof(IDictionary<,>) || candidate.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>)) && HasDeclaredFamily(candidate.GetGenericArguments()[1], visitedTypes, depth + 1))));
+        return type.GetInterfaces().Prepend(type).Any(candidate => HasFamilyInCollectionArguments(candidate, visitedTypes, depth));
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Declared property collection interfaces are preserved with the registered derived types.")]
+    bool HasFamilyInCollectionArguments(Type candidate, HashSet<Type> visitedTypes, int depth)
+    {
+        if (!candidate.IsGenericType)
+        {
+            return false;
+        }
+
+        var definition = candidate.GetGenericTypeDefinition();
+        if (definition == typeof(IEnumerable<>))
+        {
+            return HasDeclaredFamily(candidate.GetGenericArguments()[0], visitedTypes, depth + 1);
+        }
+
+        return IsDictionaryDefinition(definition) && HasDeclaredFamily(candidate.GetGenericArguments()[1], visitedTypes, depth + 1);
     }
 
     sealed class RootWriteNamingPolicy(JsonNamingPolicy configuredPolicy, string prefix) : JsonNamingPolicy
