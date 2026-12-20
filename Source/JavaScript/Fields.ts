@@ -6,11 +6,14 @@ import { Constructor } from './Constructor';
 import { Field } from './Field';
 import { getOwnDecoratorFieldsForType } from './fieldDecoratorMetadata';
 
+const isInheritanceRoot = (type: Constructor): boolean => type === (Function.prototype as unknown) || type === Object;
+
 /**
  * Represents a system working with fields on types.
  */
 export class Fields {
-    static addFieldToType(target: Constructor, field: string, fieldType: Constructor, enumerable: boolean, derivatives: Constructor[], genericArguments: Constructor[]) {
+    static addFieldToType(target: Constructor, field: string, fieldType: Constructor, ...rest: [enumerable: boolean, derivatives: Constructor[], genericArguments: Constructor[]]) {
+        const [enumerable, derivatives, genericArguments] = rest;
         let fields: Map<string, Field> = new Map<string, Field>();
         if (Reflect.hasOwnMetadata('fields', target)) {
             fields = Reflect.getOwnMetadata('fields', target);
@@ -28,7 +31,7 @@ export class Fields {
         // same name.
         const chain: Constructor[] = [];
         let current: Constructor | undefined = target;
-        while (current && current !== Function.prototype && current !== Object) {
+        while (current && !isInheritanceRoot(current)) {
             chain.push(current);
             current = Object.getPrototypeOf(current) as Constructor | undefined;
         }
