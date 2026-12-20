@@ -20,6 +20,20 @@ public static class TypeConversion
     static readonly object _noConversion = new();
     static readonly MethodInfo _getValueMethod = typeof(JsonValue).GetMethod(nameof(JsonValue.GetValue))!;
 
+    static readonly (Func<Type, bool> Matches, Func<Type, object, Type, object> Convert)[] _knownConversions =
+    [
+        (_ => _.IsGuid(), (_, value, valueType) => ConvertToGuid(value, valueType)),
+        (_ => _.IsString(), (_, value, _) => value ?? string.Empty),
+        (_ => _.IsDate(), (_, value, _) => ConvertToDateTime(value)),
+        (_ => _.IsDateOnly(), (_, value, _) => ConvertParsed<DateOnly>(value, (s, out r) => DateOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r))),
+        (_ => _.IsTimeOnly(), (_, value, _) => ConvertParsed<TimeOnly>(value, (s, out r) => TimeOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r))),
+        (_ => _.IsDateTimeOffset(), (_, value, _) => ConvertParsed<DateTimeOffset>(value, (s, out r) => DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r))),
+        (_ => _.IsTimeSpan(), (_, value, _) => ConvertParsed<TimeSpan>(value, (s, out r) => TimeSpan.TryParse(s, CultureInfo.InvariantCulture, out r))),
+        (_ => _ == typeof(byte[]), (_, value, _) => ConvertToByteArray(value)),
+    ];
+
+    delegate bool TryParser<T>(string? text, out T result);
+
     /// <summary>
     /// Convert a value to specified type.
     /// </summary>
@@ -36,43 +50,15 @@ public static class TypeConversion
         }
 
         // Fast path: already the requested type and not something that needs unwrapping.
-        var runtimeType = value.GetType();
-        if (runtimeType == type && (runtimeType == typeof(string) || (runtimeType.IsValueType && runtimeType != typeof(JsonElement))))
+        if (IsAlreadyRequestedType(value.GetType(), type))
         {
             return value;
         }
 
-        if (value is JsonElement jsonElement)
+        if (TryConvertJson(ref value, type, out var jsonResult))
         {
-            try
-            {
-                return jsonElement.Deserialize(type, Globals.JsonSerializerOptions)!;
-            }
-            catch
-            {
-                value = jsonElement.ToString();
-            }
+            return jsonResult;
         }
-
-        if (value is JsonValue)
-        {
-            try
-            {
-                return _getValueMethod.MakeGenericMethod(type).Invoke(value, [])!;
-            }
-            catch
-            {
-                try
-                {
-                    return System.Convert.ChangeType(value.ToString(), type, CultureInfo.InvariantCulture)!;
-                }
-                catch
-                {
-                }
-            }
-        }
-
-        var val = _noConversion;
 
         if (value.IsConcept())
         {
@@ -85,146 +71,139 @@ public static class TypeConversion
             return value;
         }
 
-        if (type.IsGuid())
-        {
-            if (valueType.IsGuid())
-            {
-                val = value;
-            }
-            else if (valueType.IsString())
-            {
-                val = Guid.Parse(value.ToString()!);
-            }
-            else
-            {
-                val = valueType == typeof(byte[]) ? new Guid((value as byte[])!) : Guid.Empty;
-            }
-        }
-        else if (type.IsString())
-        {
-            val = value ?? string.Empty;
-        }
-        else if (type.IsDate())
-        {
-            var hasDate = false;
-
-            if (value is DateTime)
-            {
-                val = value;
-            }
-            else if (value is string valueAsString)
-            {
-                hasDate = true;
-
-                if (valueAsString.Contains('+') && DateTime.TryParse(valueAsString, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dateTimeValue))
-                {
-                    val = dateTimeValue;
-                    hasDate = true;
-                }
-                else if (valueAsString.EndsWith('Z') && DateTime.TryParse(valueAsString, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var dateTimeValueUniversal))
-                {
-                    val = dateTimeValueUniversal;
-                    hasDate = true;
-                }
-                else if (DateTime.TryParse(valueAsString, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var dateTimeValueNoInfo))
-                {
-                    val = dateTimeValueNoInfo;
-                    hasDate = true;
-                }
-            }
-            if (!hasDate)
-            {
-                val = default(DateTime);
-            }
-        }
-        else if (type.IsDateOnly())
-        {
-            if (value is DateOnly)
-            {
-                val = value;
-            }
-            else if (DateOnly.TryParse(value.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateOnlyValue))
-            {
-                val = dateOnlyValue;
-            }
-            else
-            {
-                val = default(DateOnly);
-            }
-        }
-        else if (type.IsTimeOnly())
-        {
-            if (value is TimeOnly)
-            {
-                val = value;
-            }
-            else if (TimeOnly.TryParse(value.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var timeOnlyValue))
-            {
-                val = timeOnlyValue;
-            }
-            else
-            {
-                val = default(TimeOnly);
-            }
-        }
-        else if (type.IsDateTimeOffset())
-        {
-            if (value is DateTimeOffset)
-            {
-                val = value;
-            }
-            else if (DateTimeOffset.TryParse(value.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTimeOffsetValue))
-            {
-                val = dateTimeOffsetValue;
-            }
-            else
-            {
-                val = default(DateTimeOffset);
-            }
-        }
-        else if (type.IsTimeSpan())
-        {
-            if (value is TimeSpan)
-            {
-                val = value;
-            }
-            else if (TimeSpan.TryParse(value.ToString(), CultureInfo.InvariantCulture, out var timeSpanValue))
-            {
-                val = timeSpanValue;
-            }
-            else
-            {
-                val = default(TimeSpan);
-            }
-        }
-        else if (type == typeof(byte[]))
-        {
-            val = value switch
-            {
-                byte[] bytes => bytes,
-                string base64 => System.Convert.FromBase64String(base64),
-                IEnumerable<object> boxedBytes => [.. boxedBytes.Select(System.Convert.ToByte)],
-                _ => []
-            };
-        }
-        else if (type.IsAPrimitiveType())
-        {
-            val = value ?? Activator.CreateInstance(type);
-        }
-
-        if (val is not null && val.GetType() != type && !IsGuidFromString(type, val))
-        {
-            if (type == typeof(string))
-            {
-                val = val.ToString();
-            }
-            else
-            {
-                val = System.Convert.ChangeType(val, type, CultureInfo.InvariantCulture);
-            }
-        }
-        return val!;
+        return CoerceToType(type, ConvertToKnownType(type, value, valueType));
     }
+
+    static object CoerceToType(Type type, object? val)
+    {
+        if (val is null || !NeedsCoercion(type, val))
+        {
+            return val!;
+        }
+
+        return type == typeof(string) ? val.ToString()! : System.Convert.ChangeType(val, type, CultureInfo.InvariantCulture);
+    }
+
+    static bool NeedsCoercion(Type type, object val) =>
+        val.GetType() != type && !IsGuidFromString(type, val);
+
+    [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
+    [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
+    static bool TryConvertJson(ref object value, Type type, out object result)
+    {
+        result = null!;
+        if (value is JsonElement jsonElement)
+        {
+            if (TryDeserialize(jsonElement, type, out result))
+            {
+                return true;
+            }
+
+            value = jsonElement.ToString();
+        }
+
+        return value is JsonValue && TryGetJsonValue(value, type, out result);
+    }
+
+    static bool IsAlreadyRequestedType(Type runtimeType, Type type) =>
+        runtimeType == type && (runtimeType == typeof(string) || (runtimeType.IsValueType && runtimeType != typeof(JsonElement)));
+
+    [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
+    [RequiresDynamicCode("Deserializes JSON elements to the target type at runtime.")]
+    static bool TryDeserialize(JsonElement jsonElement, Type type, out object result)
+    {
+        try
+        {
+            result = jsonElement.Deserialize(type, Globals.JsonSerializerOptions)!;
+            return true;
+        }
+        catch
+        {
+            result = null!;
+            return false;
+        }
+    }
+
+    [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
+    [RequiresUnreferencedCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
+    static bool TryGetJsonValue(object value, Type type, out object result)
+    {
+        try
+        {
+            result = _getValueMethod.MakeGenericMethod(type).Invoke(value, [])!;
+            return true;
+        }
+        catch
+        {
+            try
+            {
+                result = System.Convert.ChangeType(value.ToString(), type, CultureInfo.InvariantCulture)!;
+                return true;
+            }
+            catch
+            {
+                result = null!;
+                return false;
+            }
+        }
+    }
+
+    static object ConvertToKnownType([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type, object value, Type valueType)
+    {
+        foreach (var (matches, convert) in _knownConversions)
+        {
+            if (matches(type))
+            {
+                return convert(type, value, valueType);
+            }
+        }
+
+        return type.IsAPrimitiveType() ? value ?? Activator.CreateInstance(type)! : _noConversion;
+    }
+
+    static object ConvertToGuid(object value, Type valueType)
+    {
+        if (valueType.IsGuid()) return value;
+        if (valueType.IsString()) return Guid.Parse(value.ToString()!);
+        return valueType == typeof(byte[]) ? new Guid((value as byte[])!) : Guid.Empty;
+    }
+
+    static object ConvertToDateTime(object value) => value switch
+    {
+        DateTime => value,
+        string text => ParseDateTime(text),
+        _ => default(DateTime)
+    };
+
+    static object ParseDateTime(string text)
+    {
+        if (text.Contains('+') && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var assumedUniversal))
+        {
+            return assumedUniversal;
+        }
+
+        if (text.EndsWith('Z') && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var adjustedToUniversal))
+        {
+            return adjustedToUniversal;
+        }
+
+        return DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var assumedLocal) ? assumedLocal : _noConversion;
+    }
+
+    static object ConvertParsed<T>(object value, TryParser<T> tryParse)
+        where T : struct
+    {
+        if (value is T) return value;
+        return tryParse(value.ToString(), out var parsed) ? parsed : default;
+    }
+
+    static byte[] ConvertToByteArray(object value) => value switch
+    {
+        byte[] bytes => bytes,
+        string base64 => System.Convert.FromBase64String(base64),
+        IEnumerable<object> boxedBytes => [.. boxedBytes.Select(System.Convert.ToByte)],
+        _ => []
+    };
 
     static bool IsGuidFromString(Type genericArgumentType, object value)
     {

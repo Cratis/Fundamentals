@@ -88,26 +88,7 @@ public class Types : ITypes
         var precomputedProviders = providers.OfType<ICanProvideContractToImplementorsForDiscovery>().ToArray();
         if (precomputedProviders.Length > 0)
         {
-            var contractsAndImplementors = new Dictionary<Type, HashSet<Type>>();
-
-            foreach (var provider in precomputedProviders)
-            {
-                foreach (var (contract, implementors) in provider.ContractsAndImplementors)
-                {
-                    if (!contractsAndImplementors.TryGetValue(contract, out var currentImplementors))
-                    {
-                        currentImplementors = [];
-                        contractsAndImplementors[contract] = currentImplementors;
-                    }
-
-                    foreach (var implementor in implementors)
-                    {
-                        currentImplementors.Add(implementor);
-                    }
-                }
-            }
-
-            _contractToImplementorsMap.Feed(contractsAndImplementors.ToDictionary(_ => _.Key, _ => _.Value.AsEnumerable()));
+            _contractToImplementorsMap.Feed(MergePrecomputedContracts(precomputedProviders));
 
             // For any providers that don't have precomputed mappings (e.g. a plain assembly provider
             // passed explicitly alongside generated providers), scan their types by reflection so that
@@ -180,6 +161,27 @@ public class Types : ITypes
     /// <returns>The type universe.</returns>
     internal static Types CreateDefault(ICanProvideAssembliesForDiscovery[] generatedProviders) =>
         new(SelectDefaultProviders(generatedProviders, out var discoveryMode), discoveryMode);
+
+    static Dictionary<Type, IEnumerable<Type>> MergePrecomputedContracts(IEnumerable<ICanProvideContractToImplementorsForDiscovery> precomputedProviders)
+    {
+        var contractsAndImplementors = new Dictionary<Type, HashSet<Type>>();
+
+        foreach (var (contract, implementors) in precomputedProviders.SelectMany(_ => _.ContractsAndImplementors))
+        {
+            if (!contractsAndImplementors.TryGetValue(contract, out var currentImplementors))
+            {
+                currentImplementors = [];
+                contractsAndImplementors[contract] = currentImplementors;
+            }
+
+            foreach (var implementor in implementors)
+            {
+                currentImplementors.Add(implementor);
+            }
+        }
+
+        return contractsAndImplementors.ToDictionary(_ => _.Key, _ => _.Value.AsEnumerable());
+    }
 
     static ICanProvideAssembliesForDiscovery[] SelectDefaultProviders(ICanProvideAssembliesForDiscovery[] generatedProviders, out TypeDiscoveryMode discoveryMode)
     {
