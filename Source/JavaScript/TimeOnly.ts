@@ -6,6 +6,16 @@ import { typeKey } from './typeKey';
 
 const timeOnlyRegex = /^(\d{2}):(\d{2})(?::(\d{2}))?(?:\.(\d{1,7}))?$/;
 
+const pad = (value: number, length: number): string => value.toString().padStart(length, '0');
+
+const isValidTickCount = (ticks: number): boolean => Number.isInteger(ticks) && ticks >= 0 && ticks <= 9999;
+
+const assertWithin = (name: string, value: number, max: number, source: string): void => {
+    if (value > max) {
+        throw new Error(`Invalid TimeOnly: ${name} ${value} is out of range 0-${max} in '${source}'`);
+    }
+};
+
 /**
  * Represents a time of day with no date and no time zone.
  * @remarks
@@ -57,8 +67,9 @@ export class TimeOnly {
      * @returns The {@link TimeOnly}.
      * @throws {Error} If `subMillisecondTicks` is not a whole number from 0 through 9999.
      */
-    static from(hour: number, minute: number, second: number = 0, millisecond: number = 0, subMillisecondTicks: number = 0): TimeOnly {
-        if (!Number.isInteger(subMillisecondTicks) || subMillisecondTicks < 0 || subMillisecondTicks > 9999) {
+    static from(hour: number, minute: number, ...rest: [second?: number, millisecond?: number, subMillisecondTicks?: number]): TimeOnly {
+        const [second = 0, millisecond = 0, subMillisecondTicks = 0] = rest;
+        if (!isValidTickCount(subMillisecondTicks)) {
             throw new Error(`Invalid TimeOnly: subMillisecondTicks ${subMillisecondTicks} is out of range 0-9999`);
         }
 
@@ -91,17 +102,9 @@ export class TimeOnly {
         const minute = parseInt(match[2], 10);
         const second = match[3] ? parseInt(match[3], 10) : 0;
 
-        if (hour > 23) {
-            throw new Error(`Invalid TimeOnly: hour ${hour} is out of range 0-23 in '${value}'`);
-        }
-
-        if (minute > 59) {
-            throw new Error(`Invalid TimeOnly: minute ${minute} is out of range 0-59 in '${value}'`);
-        }
-
-        if (second > 59) {
-            throw new Error(`Invalid TimeOnly: second ${second} is out of range 0-59 in '${value}'`);
-        }
+        assertWithin('hour', hour, 23, value);
+        assertWithin('minute', minute, 59, value);
+        assertWithin('second', second, 59, value);
 
         const fraction = (match[4] ?? '').padEnd(7, '0');
 
@@ -120,16 +123,13 @@ export class TimeOnly {
      * @returns The string.
      */
     toString(): string {
-        const hour = this.hour.toString().padStart(2, '0');
-        const minute = this.minute.toString().padStart(2, '0');
-        const second = this.second.toString().padStart(2, '0');
-        const time = `${hour}:${minute}:${second}`;
+        const time = `${pad(this.hour, 2)}:${pad(this.minute, 2)}:${pad(this.second, 2)}`;
         const subMillisecondTicks = this.subMillisecondTicks ?? 0;
         if (subMillisecondTicks > 0) {
-            return `${time}.${this.millisecond.toString().padStart(3, '0')}${subMillisecondTicks.toString().padStart(4, '0')}`;
+            return `${time}.${pad(this.millisecond, 3)}${pad(subMillisecondTicks, 4)}`;
         }
 
-        return this.millisecond > 0 ? `${time}.${this.millisecond.toString().padStart(3, '0')}` : time;
+        return this.millisecond > 0 ? `${time}.${pad(this.millisecond, 3)}` : time;
     }
 
     /**
