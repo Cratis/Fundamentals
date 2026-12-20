@@ -5,7 +5,7 @@ namespace Cratis.Json.for_JsonElementExtensions;
 
 public class when_trying_to_get_value_that_holds_datetime : when_trying_to_get_value_of_type<DateTime>
 {
-    protected override DateTime expected => DateTime.Parse(DateTime.UtcNow.ToString());
+    protected override DateTime expected => new(2024, 3, 15, 13, 45, 30);
 
     [Fact] void should_be_able_to_get_value() => result.ShouldBeTrue();
     [Fact] void should_get_expected_value() => output.ShouldEqual(expected);
