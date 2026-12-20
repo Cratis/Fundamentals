@@ -12,8 +12,7 @@ const isInheritanceRoot = (type: Constructor): boolean => type === (Function.pro
  * Represents a system working with fields on types.
  */
 export class Fields {
-    static addFieldToType(target: Constructor, field: string, fieldType: Constructor, ...rest: [enumerable: boolean, derivatives: Constructor[], genericArguments: Constructor[]]) {
-        const [enumerable, derivatives, genericArguments] = rest;
+    static addFieldToType(target: Constructor, field: string, fieldType: Constructor, enumerable: boolean, derivatives: Constructor[], genericArguments: Constructor[]) {
         let fields: Map<string, Field> = new Map<string, Field>();
         if (Reflect.hasOwnMetadata('fields', target)) {
             fields = Reflect.getOwnMetadata('fields', target);

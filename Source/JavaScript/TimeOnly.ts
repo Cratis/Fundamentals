@@ -67,8 +67,7 @@ export class TimeOnly {
      * @returns The {@link TimeOnly}.
      * @throws {Error} If `subMillisecondTicks` is not a whole number from 0 through 9999.
      */
-    static from(hour: number, minute: number, ...rest: [second?: number, millisecond?: number, subMillisecondTicks?: number]): TimeOnly {
-        const [second = 0, millisecond = 0, subMillisecondTicks = 0] = rest;
+    static from(hour: number, minute: number, second: number = 0, millisecond: number = 0, subMillisecondTicks: number = 0): TimeOnly {
         if (!isValidTickCount(subMillisecondTicks)) {
             throw new Error(`Invalid TimeOnly: subMillisecondTicks ${subMillisecondTicks} is out of range 0-9999`);
         }
