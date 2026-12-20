@@ -183,15 +183,20 @@ const deserializeValueFromField = (field: Field, value: any) => {
         return primitiveSerializers.get(field.type)!(value);
     }
     
-    let type = field.type;
-    if (value[JsonSerializer.DerivedTypeIdProperty]) {
-        const derivedTypeId = value[JsonSerializer.DerivedTypeIdProperty];
-        const candidates = [...field.derivatives, ...DerivedType.getDerivedTypesFor(field.type)];
-        type = candidates.find(_ => DerivedType.get(_) === derivedTypeId) || type;
+    return JsonSerializer.deserialize(resolveFieldType(field, value), JSON.stringify(value));
+};
+
+const resolveFieldType = (field: Field, value: any): Constructor => {
+    const derivedTypeId = value[JsonSerializer.DerivedTypeIdProperty];
+    if (!derivedTypeId) {
+        return field.type;
     }
 
-    return JsonSerializer.deserialize(type, JSON.stringify(value));
+    const candidates = [...field.derivatives, ...DerivedType.getDerivedTypesFor(field.type)];
+    return candidates.find(_ => DerivedType.get(_) === derivedTypeId) || field.type;
 };
+
+const toStringMapKeyTypes = new Set<string>(['number', 'boolean', 'bigint']);
 
 const serializeMapKey = (key: any): string => {
     if (key === undefined || key === null) {
@@ -202,7 +207,7 @@ const serializeMapKey = (key: any): string => {
         return key;
     }
 
-    if (typeof key === 'number' || typeof key === 'boolean' || typeof key === 'bigint') {
+    if (toStringMapKeyTypes.has(typeof key)) {
         return key.toString();
     }
 
@@ -346,19 +351,22 @@ const convertTypesOnInstance = (instance: any) => {
     properties.forEach(property => {
         // The discriminator is handled above as a meta-property; never treat it as a data field.
         if (property === JsonSerializer.DerivedTypeIdProperty) return;
-        let value = instance[property];
-        if (value !== undefined && value !== null) {
-            if (Array.isArray(value)) {
-                value = value.map(_ => convertTypesOnInstance(_));
-            } else {
-                value = serializeValueForType(value.__proto__.constructor, value);
-            }
-        }
-
-        converted[property] = value;
+        converted[property] = convertPropertyValue(instance[property]);
     });
 
     return converted;
+};
+
+const convertPropertyValue = (value: any): any => {
+    if (value === undefined || value === null) {
+        return value;
+    }
+
+    if (Array.isArray(value)) {
+        return value.map(_ => convertTypesOnInstance(_));
+    }
+
+    return serializeValueForType(value.__proto__.constructor, value);
 };
 
 // Initialize ValueMapJsonConverter with helper functions to avoid circular dependencies

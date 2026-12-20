@@ -47,23 +47,33 @@ if (typeof Reflect.defineMetadata !== 'function' || typeof Reflect.getOwnMetadat
     const metadataMap = new WeakMap<any, Map<string | symbol, any>>();
     const propertyMetadataMap = new WeakMap<any, Map<string | symbol, Map<string | symbol, any>>>();
 
-    function getMetadataStore(target: any, propertyKey?: string | symbol): Map<string | symbol, any> {
-        if (propertyKey != null) {
-            let propMap = propertyMetadataMap.get(target);
-            if (!propMap) {
-                propMap = new Map();
-                propertyMetadataMap.set(target, propMap);
-            }
-            if (!propMap.has(propertyKey)) {
-                propMap.set(propertyKey, new Map());
-            }
-            return propMap.get(propertyKey)!;
-        } else {
-            if (!metadataMap.has(target)) {
-                metadataMap.set(target, new Map());
-            }
-            return metadataMap.get(target)!;
+    function getOrCreate<TKey, TValue extends object>(map: WeakMap<any, TValue> | Map<TKey, TValue>, key: any, create: () => TValue): TValue {
+        let value = (map as Map<any, TValue>).get(key);
+        if (!value) {
+            value = create();
+            (map as Map<any, TValue>).set(key, value);
         }
+        return value;
+    }
+
+    function getMetadataStore(target: any, propertyKey?: string | symbol): Map<string | symbol, any> {
+        if (propertyKey == null) {
+            return getOrCreate(metadataMap, target, () => new Map());
+        }
+        const propMap = getOrCreate(propertyMetadataMap, target, () => new Map<string | symbol, Map<string | symbol, any>>());
+        return getOrCreate(propMap, propertyKey, () => new Map());
+    }
+
+    function findStoreWithKey(metadataKey: string | symbol, target: any, propertyKey?: string | symbol): Map<string | symbol, any> | undefined {
+        let currentTarget = target;
+        while (currentTarget !== null && currentTarget !== undefined) {
+            const store = getMetadataStoreIfExists(currentTarget, propertyKey);
+            if (store && store.has(metadataKey)) {
+                return store;
+            }
+            currentTarget = Object.getPrototypeOf(currentTarget);
+        }
+        return undefined;
     }
 
     function getMetadataStoreIfExists(target: any, propertyKey?: string | symbol): Map<string | symbol, any> | undefined {
@@ -81,15 +91,7 @@ if (typeof Reflect.defineMetadata !== 'function' || typeof Reflect.getOwnMetadat
     };
 
     Reflect.getMetadata = function (metadataKey: string | symbol, target: any, propertyKey?: string | symbol): any {
-        let currentTarget = target;
-        while (currentTarget !== null && currentTarget !== undefined) {
-            const store = getMetadataStoreIfExists(currentTarget, propertyKey);
-            if (store && store.has(metadataKey)) {
-                return store.get(metadataKey);
-            }
-            currentTarget = Object.getPrototypeOf(currentTarget);
-        }
-        return undefined;
+        return findStoreWithKey(metadataKey, target, propertyKey)?.get(metadataKey);
     };
 
     Reflect.getOwnMetadata = function (metadataKey: string | symbol, target: any, propertyKey?: string | symbol): any {
@@ -98,15 +100,7 @@ if (typeof Reflect.defineMetadata !== 'function' || typeof Reflect.getOwnMetadat
     };
 
     Reflect.hasMetadata = function (metadataKey: string | symbol, target: any, propertyKey?: string | symbol): boolean {
-        let currentTarget = target;
-        while (currentTarget !== null && currentTarget !== undefined) {
-            const store = getMetadataStoreIfExists(currentTarget, propertyKey);
-            if (store && store.has(metadataKey)) {
-                return true;
-            }
-            currentTarget = Object.getPrototypeOf(currentTarget);
-        }
-        return false;
+        return findStoreWithKey(metadataKey, target, propertyKey) !== undefined;
     };
 
     Reflect.hasOwnMetadata = function (metadataKey: string | symbol, target: any, propertyKey?: string | symbol): boolean {
