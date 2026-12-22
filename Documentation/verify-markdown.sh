@@ -48,10 +48,7 @@ echo "=========================================="
 echo "Step 2: Running link verification..."
 echo "=========================================="
 echo ""
-echo "This may take a few minutes to check all links..."
-echo ""
-
-npx linkinator "Documentation/**/*.md" --markdown --recurse --verbosity error --status-code "403:ok" --skip "^(https?:\\/\\/)?(localhost|127\\.0\\.0\\.1)(:\\d+)?(\\/|$)"
+"$SCRIPT_DIR/verify-links.sh"
 LINK_EXIT_CODE=$?
 
 echo ""
