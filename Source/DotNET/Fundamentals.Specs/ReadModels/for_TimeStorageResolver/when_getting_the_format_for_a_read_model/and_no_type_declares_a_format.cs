@@ -146,6 +146,10 @@ public class and_no_type_declares_a_format : Specification
         public T? Value { get; set; }
         public NestingItself<List<T>>? InList { get; set; }
         public NestingItself<T[]>? InArray { get; set; }
+        public NestingItself<HashSet<T>>? InSet { get; set; }
+        public NestingItself<Queue<T>>? InQueue { get; set; }
+        public NestingItself<Stack<T>>? InStack { get; set; }
+        public NestingItself<(T First, T Second)>? InTuple { get; set; }
         public NestingItself<NestingItself<T>>? InItself { get; set; }
     }
 

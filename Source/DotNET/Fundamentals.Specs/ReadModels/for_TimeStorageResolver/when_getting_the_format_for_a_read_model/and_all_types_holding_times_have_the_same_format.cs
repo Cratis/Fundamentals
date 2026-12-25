@@ -16,8 +16,8 @@ public class and_all_types_holding_times_have_the_same_format : given.polymorphi
     void should_use_the_format_declared_on_the_read_model(Type readModel, TimeStorageFormat expected) =>
         TimeStorageResolver.GetFormatForReadModel(readModel, _types).ShouldEqual(expected);
 
-    [Fact] void should_not_check_derived_types_without_knowing_them() =>
-        TimeStorageResolver.GetFormatForReadModel(typeof(TextWithShift)).ShouldEqual(TimeStorageFormat.Text);
+    [Fact] void should_require_the_types_to_find_derived_types_in() =>
+        Catch.Exception<ArgumentNullException>(() => TimeStorageResolver.GetFormatForReadModel(typeof(TextAllThrough), null!)).ParamName.ShouldEqual("types");
 
     class WithoutTimes
     {
@@ -81,12 +81,6 @@ public class and_all_types_holding_times_have_the_same_format : given.polymorphi
     {
         public T? Value { get; set; }
         public TextNestingItself<List<T>>? Next { get; set; }
-    }
-
-    [TimeStorage(TimeStorageFormat.Text)]
-    class TextWithShift
-    {
-        public IShift? Shift { get; set; }
     }
 
     class DateWithTextTypeWithoutTimes

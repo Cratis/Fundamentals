@@ -13,14 +13,6 @@ namespace Cratis.ReadModels;
 /// </summary>
 static class TimeMembers
 {
-    /// <summary>
-    /// The deepest nesting of generic arguments that is followed.
-    /// </summary>
-    /// <remarks>
-    /// A generic type can refer to an ever deeper construction of itself, such as Node{T} with a property of type Node{List{T}}, which would never end.
-    /// </remarks>
-    const int MaximumGenericNesting = 8;
-
     const BindingFlags DeclaredMembers = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
 
     /// <summary>
@@ -33,7 +25,8 @@ static class TimeMembers
     {
         var visited = new HashSet<Type>();
         var visitedLevels = new HashSet<Type>();
-        var pending = new Queue<Type>(GetStoredTypes(root));
+        var constructions = new GenericConstructions();
+        var pending = new Queue<Type>(GetStoredTypes(root, constructions));
 
         while (pending.TryDequeue(out var type))
         {
@@ -42,7 +35,7 @@ static class TimeMembers
             // A base type is only a level of the types deriving from it, which does not make it polymorphic. It is tracked separately for that reason.
             foreach (var member in GetLevels(type).Where(visitedLevels.Add).SelectMany(GetMembers))
             {
-                var storedTypes = GetStoredTypes(GetMemberType(member));
+                var storedTypes = GetStoredTypes(GetMemberType(member), constructions);
                 if (storedTypes.Any(IsTime))
                 {
                     yield return member;
@@ -54,7 +47,7 @@ static class TimeMembers
                 }
             }
 
-            foreach (var storedType in derivedTypes.Where(_ => _.IsAssignableTo(type)).SelectMany(_ => GetStoredTypes(_)))
+            foreach (var storedType in derivedTypes.Where(_ => _.IsAssignableTo(type)).SelectMany(_ => GetStoredTypes(_, constructions)))
             {
                 pending.Enqueue(storedType);
             }
@@ -76,25 +69,19 @@ static class TimeMembers
     static bool IsFrameworkType(Type type) =>
         type.Namespace is { } name && (name == "System" || name.StartsWith("System.", StringComparison.Ordinal));
 
-    static Type[] GetStoredTypes(Type? type) => GetStoredTypes(type, []);
+    static Type[] GetStoredTypes(Type? type, GenericConstructions constructions) => GetStoredTypes(type, constructions, []);
 
-    static Type[] GetStoredTypes(Type? type, HashSet<Type> seen)
+    static Type[] GetStoredTypes(Type? type, GenericConstructions constructions, HashSet<Type> seen)
     {
         // Arrays, nullables, collections and other generic framework types are looked through, to the types they hold.
         if (type is null) return [];
         if (type.IsGenericParameter || type.IsDelegate() || !seen.Add(type)) return [];
         if (IsStoredAsValue(type)) return [type];
-        if (type.HasElementType) return GetStoredTypes(type.GetElementType(), seen);
-        if (IsFrameworkType(type)) return [.. type.GetGenericArguments().SelectMany(_ => GetStoredTypes(_, seen))];
-        if (GetGenericNesting(type) > MaximumGenericNesting) return [];
+        if (type.HasElementType) return GetStoredTypes(type.GetElementType(), constructions, seen);
+        if (IsFrameworkType(type)) return [.. type.GetGenericArguments().SelectMany(_ => GetStoredTypes(_, constructions, seen))];
+        if (!constructions.ShouldFollow(type)) return [];
 
-        return [type, .. GetElementTypes(type).SelectMany(_ => GetStoredTypes(_, seen))];
-    }
-
-    static int GetGenericNesting(Type type)
-    {
-        if (type.HasElementType) return 1 + GetGenericNesting(type.GetElementType()!);
-        return type.IsGenericType ? 1 + type.GetGenericArguments().Max(GetGenericNesting) : 0;
+        return [type, .. GetElementTypes(type).SelectMany(_ => GetStoredTypes(_, constructions, seen))];
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "IEnumerable<T> is a BCL interface; its interface implementations are preserved by the runtime.")]

@@ -26,6 +26,9 @@ public class and_a_type_holds_times_in_another_format : given.polymorphic_types
     [InlineData(typeof(TextWith<DateWith<Dictionary<TimeOnly, string>>>), typeof(DateWith<Dictionary<TimeOnly, string>>), "Value")]
     [InlineData(typeof(TextWith<DateField>), typeof(DateField), nameof(DateField.Closes))]
     [InlineData(typeof(TextWith<DateRecursive>), typeof(DateRecursive), nameof(DateRecursive.Closes))]
+    [InlineData(typeof(TextWith<DateComputed>), typeof(DateComputed), nameof(DateComputed.Closes))]
+    [InlineData(typeof(TextWith<List<TextWith<Dictionary<string, TextWith<List<TextWith<DateNested[]>>>>>>>), typeof(DateNested), nameof(DateNested.Closes))]
+    [InlineData(typeof(TextDeepening<TimeOnly>), typeof(DateNested), nameof(DateNested.Closes))]
     [InlineData(typeof(TextWith<IShift>), typeof(DateShift), nameof(DateShift.Starts))]
     [InlineData(typeof(TextWith<List<Day>>), typeof(DateWeekend), nameof(DateWeekend.OpensLate))]
     [InlineData(typeof(Day), typeof(DateWeekend), nameof(DateWeekend.OpensLate))]
@@ -83,6 +86,12 @@ public class and_a_type_holds_times_in_another_format : given.polymorphic_types
         public TimeOnly Closes { get; set; }
     }
 
+    class DateComputed
+    {
+        public DateTime Closed { get; set; }
+        public TimeOnly Closes => TimeOnly.FromDateTime(Closed);
+    }
+
     class OwnCollection : List<DateNested>;
 
     [TimeStorage(TimeStorageFormat.Text)]
@@ -110,6 +119,20 @@ public class and_a_type_holds_times_in_another_format : given.polymorphic_types
     class TextWith<T>
     {
         public T? Value { get; set; }
+    }
+
+    [TimeStorage(TimeStorageFormat.Text)]
+    class TextDeepening<T>
+    {
+        public T? Value { get; set; }
+        public TextDeepening<List<T>>? InList { get; set; }
+        public TextDeepening<T[]>? InArray { get; set; }
+        public TextDeepening<HashSet<T>>? InSet { get; set; }
+        public TextDeepening<Queue<T>>? InQueue { get; set; }
+        public TextDeepening<Stack<T>>? InStack { get; set; }
+        public TextDeepening<Tuple<T, T>>? InTuple { get; set; }
+        public TextDeepening<TextDeepening<T>>? InItself { get; set; }
+        public TextWith<TextWith<DateNested>>? Nested { get; set; }
     }
 
     class DateWith<T>
