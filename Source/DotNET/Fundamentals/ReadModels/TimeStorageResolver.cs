@@ -79,11 +79,11 @@ public static class TimeStorageResolver
     /// the database mapping ignores. A type that holds no times itself can have any format. A read model where no type has the attribute is never refused.
     /// </para>
     /// <para>
-    /// Members of type <see cref="object"/>, dynamic or a non-generic collection can't be checked. Framework types are not checked themselves,
-    /// only the types they are constructed with. For an interface, the derived types found in <paramref name="types"/> are checked instead of its own members.
+    /// Members of type <see cref="object"/>, dynamic or a non-generic collection can't be checked. Framework types are only checked themselves
+    /// as the base type of another type, otherwise only the types they are constructed with are. For an interface, the derived types found in <paramref name="types"/> are checked instead of its own members.
     /// </para>
     /// <para>
-    /// For each generic type definition, at most 256 different constructions are checked, and none with generic arguments nested more than 16 levels deep.
+    /// For each generic type definition, at most 256 different constructions are checked, and none with generic arguments and arrays nested more than 16 levels deep.
     /// Only generic types that refer to ever deeper constructions of themselves are expected to reach this.
     /// </para>
     /// <para>
