@@ -19,6 +19,10 @@ namespace Cratis.ReadModels;
 /// <para>
 /// The attribute is not inherited. Declare it on base types and nested types that hold times as well.
 /// </para>
+/// <para>
+/// Use <see cref="TimeStorageResolver"/> to get the format that applies to a property or a read model. It refuses a read model
+/// where the types that hold times have different formats.
+/// </para>
 /// </remarks>
 /// <param name="format">The <see cref="TimeStorageFormat"/> to store times in.</param>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = false, Inherited = false)]
