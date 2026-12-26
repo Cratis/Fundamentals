@@ -9,6 +9,7 @@ import { Field } from './Field';
 import { Fields } from './Fields';
 import { Guid } from './Guid';
 import { DateOnly } from './DateOnly';
+import { setDataProperty } from './setDataProperty';
 import { TimeOnly } from './TimeOnly';
 import { TimeSpan } from './TimeSpan';
 import { conceptAsTypeKey, dateOnlyTypeKey, declaredTypeKey, guidTypeKey, timeOnlyTypeKey, timeSpanTypeKey, typeKeyOf, valueMapTypeKey } from './typeKey';
@@ -315,18 +316,9 @@ const deserializeValueMapFromField = (field: Field, value: any): ValueMap<any, a
     return valueMap;
 };
 
-/**
- * Sets a property whose name comes from the data being converted.
- * @param {object} target The object to set the property on.
- * @param {string} name The name of the property.
- * @param {*} value The value of the property.
- * @remarks
- * Defines the property rather than assigning it, because assigning '__proto__' replaces the prototype
- * of the target instead of keeping the key. JSON.parse keeps it as an ordinary property.
- */
-const setDataProperty = (target: object, name: string, value: any): void => {
-    Object.defineProperty(target, name, { value, enumerable: true, writable: true, configurable: true });
-};
+// An object without a prototype has no constructor that could be registered.
+const getRegisteredDerivedTypeId = (instance: any) =>
+    Object.getPrototypeOf(instance) === null ? undefined : DerivedType.get(instance.constructor);
 
 const convertTypesOnInstance = (instance: any) => {
     if (instance === null || instance === undefined) return instance;
@@ -357,7 +349,7 @@ const convertTypesOnInstance = (instance: any) => {
     // that was deserialized before its concrete type could be resolved). This keeps '_derivedTypeId'
     // flowing through serialization transparently — the caller never has to manage it — and is the
     // mirror of preserving it on deserialization.
-    const derivedTypeId = DerivedType.get(instance.constructor) ?? instance[JsonSerializer.DerivedTypeIdProperty];
+    const derivedTypeId = getRegisteredDerivedTypeId(instance) ?? instance[JsonSerializer.DerivedTypeIdProperty];
     if (derivedTypeId) {
         converted[JsonSerializer.DerivedTypeIdProperty] = derivedTypeId;
     }
@@ -379,7 +371,9 @@ const convertPropertyValue = (value: any): any => {
         return value.map(_ => convertTypesOnInstance(_));
     }
 
-    return serializeValueForType(Object.getPrototypeOf(value).constructor, value);
+    // An object without a prototype is an ordinary object.
+    const prototype = Object.getPrototypeOf(value) ?? Object.prototype;
+    return serializeValueForType(prototype.constructor, value);
 };
 
 // Initialize ValueMapJsonConverter with helper functions to avoid circular dependencies
@@ -510,7 +504,7 @@ export class JsonSerializer {
             });
 
             for (const field of objectFields) {
-                setDataProperty(deserialized, field, instance[field]);
+                setDataProperty(deserialized as Record<string, unknown>, field, instance[field]);
             }
         }
 

@@ -4,7 +4,7 @@
 import { JsonSerializer } from '../../JsonSerializer';
 
 describe('when round tripping objects with reserved key names with constructor and prototype keys', () => {
-    const json = '{"constructor":{"prototype":{"isAdmin":true}},"prototype":"first"}';
+    const json = '{"constructor":{"prototype":{"nickname":"ace"}},"prototype":"first"}';
     let read: object;
     let written: unknown;
 
@@ -15,6 +15,6 @@ describe('when round tripping objects with reserved key names with constructor a
 
     it('should read the same content', () => [read].should.deep.equal([JSON.parse(json)]));
     it('should have the prototype of a plain object', () => (Object.getPrototypeOf(read) === Object.prototype).should.be.true);
-    it('should not affect other objects', () => ('isAdmin' in {}).should.be.false);
+    it('should not affect other objects', () => ('nickname' in {}).should.be.false);
     it('should write the same content', () => [written].should.deep.equal([JSON.parse(json)]));
 });

@@ -3,7 +3,7 @@
 
 import { JsonSerializer } from '../../JsonSerializer';
 
-for (const value of [null, 'forty two', { isAdmin: true }]) {
+for (const value of [null, 'forty two', { nickname: 'ace' }]) {
     describe(`when round tripping objects with reserved key names with a proto key holding ${JSON.stringify(value)} below an object target`, () => {
         const json = `{"child":{"name":"first","__proto__":${JSON.stringify(value)}}}`;
         let written: unknown;
