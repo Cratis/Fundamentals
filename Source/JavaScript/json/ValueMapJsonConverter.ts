@@ -50,7 +50,13 @@ export class ValueMapJsonConverter extends JsonConverter<ValueMap<any, any>> {
 
         const converted: any = {};
         for (const [key, mapValue] of value.entries()) {
-            converted[ValueMapJsonConverter.serializeMapKey(key)] = ValueMapJsonConverter.convertTypesOnInstance(mapValue);
+            // Defined rather than assigned, so that a '__proto__' key is kept as an ordinary property.
+            Object.defineProperty(converted, ValueMapJsonConverter.serializeMapKey(key), {
+                value: ValueMapJsonConverter.convertTypesOnInstance(mapValue),
+                enumerable: true,
+                writable: true,
+                configurable: true
+            });
         }
         return converted;
     }

@@ -315,6 +315,19 @@ const deserializeValueMapFromField = (field: Field, value: any): ValueMap<any, a
     return valueMap;
 };
 
+/**
+ * Sets a property whose name comes from the data being converted.
+ * @param {object} target The object to set the property on.
+ * @param {string} name The name of the property.
+ * @param {*} value The value of the property.
+ * @remarks
+ * Defines the property rather than assigning it, because assigning '__proto__' replaces the prototype
+ * of the target instead of keeping the key. JSON.parse keeps it as an ordinary property.
+ */
+const setDataProperty = (target: object, name: string, value: any): void => {
+    Object.defineProperty(target, name, { value, enumerable: true, writable: true, configurable: true });
+};
+
 const convertTypesOnInstance = (instance: any) => {
     if (instance === null || instance === undefined) return instance;
 
@@ -351,7 +364,7 @@ const convertTypesOnInstance = (instance: any) => {
     properties.forEach(property => {
         // The discriminator is handled above as a meta-property; never treat it as a data field.
         if (property === JsonSerializer.DerivedTypeIdProperty) return;
-        converted[property] = convertPropertyValue(instance[property]);
+        setDataProperty(converted, property, convertPropertyValue(instance[property]));
     });
 
     return converted;
@@ -366,7 +379,7 @@ const convertPropertyValue = (value: any): any => {
         return value.map(_ => convertTypesOnInstance(_));
     }
 
-    return serializeValueForType(value.__proto__.constructor, value);
+    return serializeValueForType(Object.getPrototypeOf(value).constructor, value);
 };
 
 // Initialize ValueMapJsonConverter with helper functions to avoid circular dependencies
@@ -497,7 +510,7 @@ export class JsonSerializer {
             });
 
             for (const field of objectFields) {
-                deserialized[field] = instance[field];
+                setDataProperty(deserialized, field, instance[field]);
             }
         }
 
