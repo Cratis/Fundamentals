@@ -316,9 +316,10 @@ const deserializeValueMapFromField = (field: Field, value: any): ValueMap<any, a
     return valueMap;
 };
 
-// An object without a prototype has no constructor that could be registered.
+// Only a function can be registered as a derived type. An object without a prototype has no constructor,
+// and a key named 'constructor' can hold any value.
 const getRegisteredDerivedTypeId = (instance: any) =>
-    Object.getPrototypeOf(instance) === null ? undefined : DerivedType.get(instance.constructor);
+    typeof instance.constructor === 'function' ? DerivedType.get(instance.constructor) : undefined;
 
 const convertTypesOnInstance = (instance: any) => {
     if (instance === null || instance === undefined) return instance;
