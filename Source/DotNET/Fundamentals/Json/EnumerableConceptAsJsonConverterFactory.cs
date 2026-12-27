@@ -15,8 +15,11 @@ namespace Cratis.Json;
 public class EnumerableConceptAsJsonConverterFactory : JsonConverterFactory
 {
     /// <inheritdoc/>
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Dictionary interfaces are BCL types that are always preserved by the runtime.")]
     public override bool CanConvert(Type typeToConvert) =>
         !typeToConvert.IsDictionary() &&
+        !IsReadOnlyDictionary(typeToConvert) &&
+        !Array.Exists(typeToConvert.GetInterfaces(), IsReadOnlyDictionary) &&
         typeToConvert.IsEnumerable() &&
         typeToConvert.IsGenericType &&
         typeToConvert.GetGenericArguments()[0].IsConcept();
@@ -28,4 +31,7 @@ public class EnumerableConceptAsJsonConverterFactory : JsonConverterFactory
         var enumerableConverterType = typeof(EnumerableConceptAsJsonConverter<>).MakeGenericType(typeToConvert.GetGenericArguments()[0]);
         return (Activator.CreateInstance(enumerableConverterType) as JsonConverter)!;
     }
+
+    static bool IsReadOnlyDictionary(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>);
 }
