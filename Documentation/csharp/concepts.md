@@ -207,4 +207,6 @@ var types = new Types();
 types.RegisterTypeConvertersForConcepts();
 ```
 
+A registered converter also writes a concept as text, for example through `ConvertToInvariantString`. The text is always culture invariant and holds the full precision of the value, so it reads back as the same value. A `DateTime` that is not marked as UTC keeps its clock time but reads back as local time; use `DateTimeOffset` when the point in time matters.
+
 Cratis Arc registers these type converters during host setup. When using Fundamentals directly, register them before a consumer needs to convert concept values. If a concept is missing from discovery, follow [Types](./types.md) to inspect which assemblies contributed.
