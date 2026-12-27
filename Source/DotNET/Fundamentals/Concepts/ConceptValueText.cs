@@ -53,7 +53,7 @@ internal static class ConceptValueText
     /// <returns>The text, or the value itself when its type cannot be read back from text.</returns>
     internal static object? Write(Type type, object? value)
     {
-        if (!CanRead(type))
+        if (value is null || !CanRead(type))
         {
             return value;
         }
@@ -63,7 +63,7 @@ internal static class ConceptValueText
             DateTimeOffset dateTimeOffset => dateTimeOffset.ToString(DateTimeOffsetFormat, CultureInfo.InvariantCulture),
             DateTime or DateOnly or TimeOnly => ((IFormattable)value).ToString("o", CultureInfo.InvariantCulture),
             IFormattable formattable when !type.IsEnum => formattable.ToString(null, CultureInfo.InvariantCulture),
-            _ => value?.ToString()
+            _ => value.ToString()
         };
     }
 
