@@ -21,7 +21,7 @@ public class ConceptAsTypeConverter<TConcept, TValue> : TypeConverter
 
     /// <inheritdoc/>
     public override object ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) =>
-        ConceptFactory.CreateConceptInstance(typeof(TConcept), value is string text ? ConceptValueText.Read(typeof(TValue), text) : value);
+        ConceptFactory.CreateConceptInstance(typeof(TConcept), value is string text ? ConceptValueText.Read(typeof(TConcept).GetConceptValueType(), text) : value);
 
     /// <inheritdoc/>
     public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType) => IsConceptValueType(destinationType);

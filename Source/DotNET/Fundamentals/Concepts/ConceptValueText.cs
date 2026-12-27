@@ -12,6 +12,9 @@ namespace Cratis.Concepts;
 /// </summary>
 internal static class ConceptValueText
 {
+    // Without the 'T' of ISO 8601. Newtonsoft.Json turns text with it into a DateTime before a type converter sees it, which loses the offset.
+    const string DateTimeOffsetFormat = "yyyy-MM-dd HH:mm:ss.fffffffzzz";
+
     /// <summary>
     /// The value types that <see cref="Types.TypeConversion"/> cannot read from text.
     /// </summary>
@@ -27,18 +30,18 @@ internal static class ConceptValueText
     }.ToFrozenDictionary();
 
     /// <summary>
-    /// Write a value as text.
+    /// Write a value as text that holds its full precision.
     /// </summary>
     /// <param name="value">Value to write.</param>
-    /// <returns>The text, which holds the full precision of the value.</returns>
-    internal static string? Write(object? value) => value switch
+    /// <returns>The text, or the value itself when it is of a type that cannot be read back from text.</returns>
+    internal static object? Write(object? value) => value switch
     {
-        null => null,
-        string text => text,
         Enum => value.ToString(),
-        DateTime or DateTimeOffset or DateOnly or TimeOnly => ((IFormattable)value).ToString("o", CultureInfo.InvariantCulture),
-        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-        _ => value.ToString()
+        DateTimeOffset dateTimeOffset => dateTimeOffset.ToString(DateTimeOffsetFormat, CultureInfo.InvariantCulture),
+        DateTime or DateOnly or TimeOnly => ((IFormattable)value).ToString("o", CultureInfo.InvariantCulture),
+        IFormattable formattable when CanRead(value.GetType()) => formattable.ToString(null, CultureInfo.InvariantCulture),
+        not null when CanRead(value.GetType()) => value.ToString(),
+        _ => value
     };
 
     /// <summary>
@@ -56,6 +59,9 @@ internal static class ConceptValueText
 
         return _parsers.TryGetValue(type, out var parse) ? parse(text) : text;
     }
+
+    static bool CanRead(Type type) =>
+        type.IsPrimitive || type == typeof(decimal) || type == typeof(Guid) || type == typeof(TimeSpan) || _parsers.ContainsKey(type);
 
     static object Parse<T>(string text)
         where T : IParsable<T> => T.Parse(text, CultureInfo.InvariantCulture);

@@ -9,69 +9,79 @@ namespace Cratis.Concepts.for_ConceptAsTypeConverter;
 
 public class when_converting_through_text : Specification
 {
-    public static TheoryData<Type, object, string> Values => new()
-    {
-        { typeof(TextConcept), "some text", "some text" },
-        { typeof(TextConcept), string.Empty, string.Empty },
-        { typeof(BooleanConcept), true, "True" },
-        { typeof(BooleanConcept), false, "False" },
-        { typeof(CharacterConcept), 'x', "x" },
-        { typeof(SignedByteConcept), sbyte.MinValue, "-128" },
-        { typeof(ByteConcept), byte.MaxValue, "255" },
-        { typeof(ShortConcept), short.MinValue, "-32768" },
-        { typeof(UnsignedShortConcept), ushort.MaxValue, "65535" },
-        { typeof(IntegerConcept), int.MinValue, "-2147483648" },
-        { typeof(IntegerConcept), 0, "0" },
-        { typeof(UnsignedIntegerConcept), uint.MaxValue, "4294967295" },
-        { typeof(LongConcept), long.MinValue, "-9223372036854775808" },
-        { typeof(UnsignedLongConcept), 0UL, "0" },
-        { typeof(UnsignedLongConcept), ulong.MaxValue, "18446744073709551615" },
-        { typeof(NativeIntegerConcept), (nint)(-42), "-42" },
-        { typeof(UnsignedNativeIntegerConcept), (nuint)42, "42" },
-        { typeof(Integer128Concept), Int128.MinValue, "-170141183460469231731687303715884105728" },
-        { typeof(UnsignedInteger128Concept), UInt128.MaxValue, "340282366920938463463374607431768211455" },
-        { typeof(BigIntegerConcept), BigInteger.Pow(2, 200), "1606938044258990275541962092341162602522202993782792835301376" },
-        { typeof(HalfConcept), (Half)(-1.5), "-1.5" },
-        { typeof(FloatConcept), -0.1f, "-0.1" },
-        { typeof(FloatConcept), float.MaxValue, "3.4028235E+38" },
-        { typeof(DoubleConcept), -0.1d, "-0.1" },
-        { typeof(DoubleConcept), double.MaxValue, "1.7976931348623157E+308" },
-        { typeof(DecimalConcept), -1234.50m, "-1234.50" },
-        { typeof(DecimalConcept), decimal.MaxValue, "79228162514264337593543950335" },
-        { typeof(ColorConcept), Color.Green, "Green" },
-        { typeof(ColorConcept), (Color)42, "42" },
-        { typeof(PermissionsConcept), Permissions.Read | Permissions.Write, "Read, Write" },
-        { typeof(GuidConcept), new Guid("7e1a4d8c-0a3b-4f0e-9d0c-3f5b1c2a6e77"), "7e1a4d8c-0a3b-4f0e-9d0c-3f5b1c2a6e77" },
-        { typeof(DateTimeConcept), new DateTime(2024, 6, 1, 12, 30, 45, DateTimeKind.Utc).AddTicks(1234567), "2024-06-01T12:30:45.1234567Z" },
-        { typeof(DateTimeOffsetConcept), new DateTimeOffset(2024, 6, 1, 12, 30, 45, TimeSpan.FromHours(2)).AddTicks(1234567), "2024-06-01T12:30:45.1234567+02:00" },
-        { typeof(DateTimeOffsetConcept), new DateTimeOffset(2024, 6, 1, 12, 30, 45, TimeSpan.FromHours(-5)), "2024-06-01T12:30:45.0000000-05:00" },
-        { typeof(DateOnlyConcept), new DateOnly(2024, 6, 1), "2024-06-01" },
-        { typeof(TimeOnlyConcept), new TimeOnly(12, 30, 45).Add(TimeSpan.FromTicks(1234567)), "12:30:45.1234567" },
-        { typeof(TimeSpanConcept), new TimeSpan(1, 2, 3, 4, 5).Negate(), "-1.02:03:04.0050000" },
-        { typeof(VersionConcept), new Version(1, 2, 3, 4), "1.2.3.4" },
-    };
+    static readonly Case[] _cases =
+    [
+        new(typeof(TextConcept), "some text", "some text"),
+        new(typeof(TextConcept), string.Empty, string.Empty),
+        new(typeof(BooleanConcept), true, "True"),
+        new(typeof(BooleanConcept), false, "False"),
+        new(typeof(CharacterConcept), 'x', "x"),
+        new(typeof(SignedByteConcept), sbyte.MinValue, "-128"),
+        new(typeof(ByteConcept), byte.MaxValue, "255"),
+        new(typeof(ShortConcept), short.MinValue, "-32768"),
+        new(typeof(UnsignedShortConcept), ushort.MaxValue, "65535"),
+        new(typeof(IntegerConcept), int.MinValue, "-2147483648"),
+        new(typeof(IntegerConcept), 0, "0"),
+        new(typeof(UnsignedIntegerConcept), uint.MaxValue, "4294967295"),
+        new(typeof(LongConcept), long.MinValue, "-9223372036854775808"),
+        new(typeof(UnsignedLongConcept), 0UL, "0"),
+        new(typeof(UnsignedLongConcept), ulong.MaxValue, "18446744073709551615"),
+        new(typeof(NativeIntegerConcept), (nint)(-42), "-42"),
+        new(typeof(UnsignedNativeIntegerConcept), (nuint)42, "42"),
+        new(typeof(Integer128Concept), Int128.MinValue, "-170141183460469231731687303715884105728"),
+        new(typeof(UnsignedInteger128Concept), UInt128.MaxValue, "340282366920938463463374607431768211455"),
+        new(typeof(BigIntegerConcept), BigInteger.Pow(2, 200), "1606938044258990275541962092341162602522202993782792835301376"),
+        new(typeof(HalfConcept), (Half)(-1.5), "-1.5"),
+        new(typeof(FloatConcept), -0.1f, "-0.1"),
+        new(typeof(FloatConcept), float.MaxValue, "3.4028235E+38"),
+        new(typeof(DoubleConcept), -0.1d, "-0.1"),
+        new(typeof(DoubleConcept), double.MaxValue, "1.7976931348623157E+308"),
+        new(typeof(DoubleConcept), -0d, "-0"),
+        new(typeof(DoubleConcept), double.NaN, "NaN"),
+        new(typeof(DoubleConcept), double.NegativeInfinity, "-Infinity"),
+        new(typeof(DecimalConcept), -1234.50m, "-1234.50"),
+        new(typeof(DecimalConcept), decimal.MaxValue, "79228162514264337593543950335"),
+        new(typeof(ColorConcept), Color.Green, "Green"),
+        new(typeof(ColorConcept), (Color)42, "42"),
+        new(typeof(PermissionsConcept), Permissions.Read | Permissions.Write, "Read, Write"),
+        new(typeof(GuidConcept), new Guid("7e1a4d8c-0a3b-4f0e-9d0c-3f5b1c2a6e77"), "7e1a4d8c-0a3b-4f0e-9d0c-3f5b1c2a6e77"),
+        new(typeof(DateTimeConcept), new DateTime(2024, 6, 1, 12, 30, 45, DateTimeKind.Utc).AddTicks(1234567), "2024-06-01T12:30:45.1234567Z"),
+        new(typeof(DateTimeOffsetConcept), new DateTimeOffset(2024, 6, 1, 12, 30, 45, TimeSpan.FromHours(2)).AddTicks(1234567), "2024-06-01 12:30:45.1234567+02:00"),
+        new(typeof(DateTimeOffsetConcept), new DateTimeOffset(2024, 6, 1, 12, 30, 45, TimeSpan.FromHours(-5)), "2024-06-01 12:30:45.0000000-05:00"),
+        new(typeof(DateOnlyConcept), new DateOnly(2024, 6, 1), "2024-06-01"),
+        new(typeof(TimeOnlyConcept), new TimeOnly(12, 30, 45).Add(TimeSpan.FromTicks(1234567)), "12:30:45.1234567"),
+        new(typeof(TimeSpanConcept), new TimeSpan(1, 2, 3, 4, 5).Negate(), "-1.02:03:04.0050000"),
+        new(typeof(VersionConcept), new Version(1, 2, 3, 4), "1.2.3.4"),
+    ];
 
-    [Theory]
-    [MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
-    void should_write_the_value_as_text(Type conceptType, object value, string text) =>
-        ConverterFor(conceptType).ConvertToInvariantString(ConceptFactory.CreateConceptInstance(conceptType, value)).ShouldEqual(text);
+    readonly Dictionary<string, Outcome> _outcomes = [];
 
-    [Theory]
-    [MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
-    void should_write_the_same_text_in_any_culture(Type conceptType, object value, string text)
+    public static TheoryData<string> Names => new(_cases.Select(_ => _.Name));
+
+    void Because()
     {
         var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
         culture.NumberFormat.NegativeSign = "~";
         culture.NumberFormat.NumberDecimalSeparator = ",";
         culture.DateTimeFormat.DateSeparator = ".";
         culture.DateTimeFormat.TimeSeparator = ".";
-        var concept = ConceptFactory.CreateConceptInstance(conceptType, value);
         var currentCulture = CultureInfo.CurrentCulture;
 
         try
         {
-            CultureInfo.CurrentCulture = culture;
-            ConverterFor(conceptType).ConvertTo(null, culture, concept, typeof(string)).ShouldEqual(text);
+            foreach (var testCase in _cases)
+            {
+                CultureInfo.CurrentCulture = currentCulture;
+                var converter = ConverterFor(testCase.ConceptType);
+                var concept = ConceptFactory.CreateConceptInstance(testCase.ConceptType, testCase.Value);
+                var text = converter.ConvertTo(null, CultureInfo.InvariantCulture, concept, typeof(string));
+                var raw = converter.ConvertTo(concept, testCase.Value.GetType());
+
+                CultureInfo.CurrentCulture = culture;
+                var textInOtherCulture = converter.ConvertTo(null, culture, concept, typeof(string));
+                var read = converter.ConvertFrom(null, culture, testCase.Text)!;
+                _outcomes[testCase.Name] = new(text, textInOtherCulture, raw, read.GetConceptValue(), converter.ConvertTo(read, typeof(string)));
+            }
         }
         finally
         {
@@ -80,39 +90,36 @@ public class when_converting_through_text : Specification
     }
 
     [Theory]
-    [MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
-    void should_read_the_value_back_from_the_text(Type conceptType, object value, string text) =>
-        ConverterFor(conceptType).ConvertFromInvariantString(text)!.GetConceptValue().ShouldEqual(value);
+    [MemberData(nameof(Names))]
+    void should_write_the_value_as_text(string name) => _outcomes[name].Text.ShouldEqual(CaseFor(name).Text);
 
     [Theory]
-    [MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
-    void should_write_the_same_text_after_reading_it(Type conceptType, object value, string text)
-    {
-        _ = value;
-        var converter = ConverterFor(conceptType);
-        converter.ConvertToInvariantString(converter.ConvertFromInvariantString(text)).ShouldEqual(text);
-    }
+    [MemberData(nameof(Names))]
+    void should_write_the_same_text_in_another_culture(string name) => _outcomes[name].TextInOtherCulture.ShouldEqual(CaseFor(name).Text);
 
     [Theory]
-    [InlineData(DateTimeKind.Local)]
-    [InlineData(DateTimeKind.Unspecified)]
-    void should_keep_the_clock_time_of_a_date_and_time_that_is_not_in_utc(DateTimeKind kind)
-    {
-        var value = new DateTime(2024, 6, 1, 12, 30, 45, kind);
-        var converter = ConverterFor(typeof(DateTimeConcept));
-        converter.ConvertFromInvariantString(converter.ConvertToInvariantString(new DateTimeConcept(value))!)!.GetConceptValue().ShouldEqual(value);
-    }
+    [MemberData(nameof(Names))]
+    void should_read_the_value_back_from_the_text(string name) => _outcomes[name].Read.ShouldEqual(CaseFor(name).Value);
 
     [Theory]
-    [MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
-    void should_still_give_the_value_itself_when_asked_for_its_type(Type conceptType, object value, string text)
-    {
-        _ = text;
-        ConverterFor(conceptType).ConvertTo(ConceptFactory.CreateConceptInstance(conceptType, value), value.GetType()).ShouldEqual(value);
-    }
+    [MemberData(nameof(Names))]
+    void should_write_the_same_text_after_reading_it(string name) => _outcomes[name].TextAfterReading.ShouldEqual(CaseFor(name).Text);
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    void should_still_give_the_value_itself_when_asked_for_its_type(string name) => _outcomes[name].Raw.ShouldEqual(CaseFor(name).Value);
+
+    static Case CaseFor(string name) => _cases.Single(_ => _.Name == name);
 
     static TypeConverter ConverterFor(Type conceptType) =>
         (TypeConverter)Activator.CreateInstance(typeof(ConceptAsTypeConverter<,>).MakeGenericType(conceptType, conceptType.GetConceptValueType()))!;
+
+    record Case(Type ConceptType, object Value, string Text)
+    {
+        public string Name => $"{ConceptType.Name}: '{Text}'";
+    }
+
+    record Outcome(object Text, object TextInOtherCulture, object Raw, object Read, object TextAfterReading);
 
     enum Color
     {
