@@ -30,7 +30,7 @@ public class ConceptAsTypeConverter<TConcept, TValue> : TypeConverter
     public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
     {
         var conceptValue = value?.GetConceptValue();
-        return destinationType == typeof(string) ? ConceptValueText.Write(conceptValue) : conceptValue;
+        return destinationType == typeof(string) ? ConceptValueText.Write(typeof(TConcept).GetConceptValueType(), conceptValue) : conceptValue;
     }
 
     static bool IsConceptValueType(Type? type) => type == typeof(TValue) || type == typeof(string);

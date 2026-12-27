@@ -18,6 +18,20 @@ internal static class ConceptValueText
     const string DateTimeOffsetFormat = "yyyy-MM-dd HH:mm:ss.fffffffzzz";
 
     /// <summary>
+    /// The value types, besides primitives, that <see cref="Types.TypeConversion"/> reads from text.
+    /// </summary>
+    static readonly FrozenSet<Type> _readTypes = new HashSet<Type>
+    {
+        typeof(decimal),
+        typeof(Guid),
+        typeof(DateTime),
+        typeof(DateTimeOffset),
+        typeof(DateOnly),
+        typeof(TimeOnly),
+        typeof(TimeSpan)
+    }.ToFrozenSet();
+
+    /// <summary>
     /// The value types that <see cref="Types.TypeConversion"/> cannot read from text.
     /// </summary>
     static readonly FrozenDictionary<Type, Func<string, object>> _parsers = new Dictionary<Type, Func<string, object>>
@@ -34,17 +48,24 @@ internal static class ConceptValueText
     /// <summary>
     /// Write a value as text that holds its full precision.
     /// </summary>
+    /// <param name="type">Type of value the text is read back as.</param>
     /// <param name="value">Value to write.</param>
-    /// <returns>The text, or the value itself when it is of a type that cannot be read back from text.</returns>
-    internal static object? Write(object? value) => value switch
+    /// <returns>The text, or the value itself when its type cannot be read back from text.</returns>
+    internal static object? Write(Type type, object? value)
     {
-        Enum => value.ToString(),
-        DateTimeOffset dateTimeOffset => dateTimeOffset.ToString(DateTimeOffsetFormat, CultureInfo.InvariantCulture),
-        DateTime or DateOnly or TimeOnly => ((IFormattable)value).ToString("o", CultureInfo.InvariantCulture),
-        IFormattable formattable when CanRead(value.GetType()) => formattable.ToString(null, CultureInfo.InvariantCulture),
-        not null when CanRead(value.GetType()) => value.ToString(),
-        _ => value
-    };
+        if (!CanRead(type))
+        {
+            return value;
+        }
+
+        return value switch
+        {
+            DateTimeOffset dateTimeOffset => dateTimeOffset.ToString(DateTimeOffsetFormat, CultureInfo.InvariantCulture),
+            DateTime or DateOnly or TimeOnly => ((IFormattable)value).ToString("o", CultureInfo.InvariantCulture),
+            IFormattable formattable when !type.IsEnum => formattable.ToString(null, CultureInfo.InvariantCulture),
+            _ => value?.ToString()
+        };
+    }
 
     /// <summary>
     /// Read text as a value of a type that <see cref="Types.TypeConversion"/> cannot read from text.
@@ -62,8 +83,7 @@ internal static class ConceptValueText
         return _parsers.TryGetValue(type, out var parse) ? parse(text) : text;
     }
 
-    static bool CanRead(Type type) =>
-        type.IsPrimitive || type == typeof(decimal) || type == typeof(Guid) || type == typeof(TimeSpan) || _parsers.ContainsKey(type);
+    static bool CanRead(Type type) => type.IsPrimitive || type.IsEnum || _readTypes.Contains(type) || _parsers.ContainsKey(type);
 
     static object Parse<T>(string text)
         where T : IParsable<T> => T.Parse(text, CultureInfo.InvariantCulture);
