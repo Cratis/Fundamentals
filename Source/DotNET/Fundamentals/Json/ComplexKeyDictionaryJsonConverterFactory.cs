@@ -4,7 +4,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Cratis.Concepts;
 using Cratis.Reflection;
 
 namespace Cratis.Json;
@@ -12,21 +11,12 @@ namespace Cratis.Json;
 /// <summary>
 /// Represents a <see cref="JsonConverterFactory"/> for dictionaries with complex key types.
 /// </summary>
-/// <remarks>
-/// An <see cref="IReadOnlyDictionary{TKey, TValue}"/> is only converted when its key is a concept. Other keys are left to the built-in
-/// converter, which writes them as plain property names.
-/// </remarks>
 public class ComplexKeyDictionaryJsonConverterFactory : JsonConverterFactory
 {
     /// <inheritdoc/>
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Dictionary interfaces are BCL types that are always preserved by the runtime.")]
     public override bool CanConvert(Type typeToConvert)
     {
-        if (IsReadOnlyDictionary(typeToConvert))
-        {
-            return typeToConvert.GetGenericArguments()[0].IsConcept();
-        }
-
         if (!typeToConvert.IsDictionary())
         {
             return false;
@@ -52,7 +42,7 @@ public class ComplexKeyDictionaryJsonConverterFactory : JsonConverterFactory
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Dictionary interfaces are BCL types that are always preserved by the runtime.")]
     static Type GetDictionaryKeyType(Type typeToConvert)
     {
-        if (IsDictionaryInterface(typeToConvert) || IsReadOnlyDictionary(typeToConvert))
+        if (typeToConvert.IsGenericType && typeToConvert.GetGenericTypeDefinition() == typeof(IDictionary<,>))
         {
             return typeToConvert.GetGenericArguments()[0];
         }
@@ -63,19 +53,13 @@ public class ComplexKeyDictionaryJsonConverterFactory : JsonConverterFactory
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Dictionary interfaces are BCL types that are always preserved by the runtime.")]
     static Type GetDictionaryValueType(Type typeToConvert)
     {
-        if (IsDictionaryInterface(typeToConvert) || IsReadOnlyDictionary(typeToConvert))
+        if (typeToConvert.IsGenericType && typeToConvert.GetGenericTypeDefinition() == typeof(IDictionary<,>))
         {
             return typeToConvert.GetGenericArguments()[1];
         }
 
         return typeToConvert.GetValueType();
     }
-
-    static bool IsDictionaryInterface(Type type) =>
-        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IDictionary<,>);
-
-    static bool IsReadOnlyDictionary(Type type) =>
-        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>);
 
     static bool IsComplexType(Type type)
     {
@@ -129,7 +113,7 @@ public class ComplexKeyDictionaryJsonConverterFactory : JsonConverterFactory
             writer.WriteStartObject();
             var keySerializationOptions = GetKeySerializationOptions(options);
 
-            foreach (var keyValue in (IEnumerable<KeyValuePair<TKey, TValue>>)value)
+            foreach (var keyValue in (IDictionary<TKey, TValue>)(object)value)
             {
                 var keyAsJson = JsonSerializer.Serialize(keyValue.Key, keySerializationOptions);
                 writer.WritePropertyName(keyAsJson);
