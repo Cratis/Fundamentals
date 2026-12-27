@@ -12,7 +12,9 @@ namespace Cratis.Concepts;
 /// </summary>
 internal static class ConceptValueText
 {
-    // Without the 'T' of ISO 8601. Newtonsoft.Json turns text with it into a DateTime before a type converter sees it, which loses the offset.
+    /// <summary>
+    /// The format of a <see cref="DateTimeOffset"/>, without the 'T' of ISO 8601. Newtonsoft.Json turns text with it into a <see cref="DateTime"/> before a type converter sees it, which loses the offset.
+    /// </summary>
     const string DateTimeOffsetFormat = "yyyy-MM-dd HH:mm:ss.fffffffzzz";
 
     /// <summary>
