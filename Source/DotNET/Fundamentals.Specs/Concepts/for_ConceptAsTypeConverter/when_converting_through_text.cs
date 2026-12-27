@@ -56,7 +56,7 @@ public class when_converting_through_text : Specification
 
     readonly Dictionary<string, Outcome> _outcomes = [];
 
-    public static TheoryData<string> Names => new(_cases.Select(_ => _.Name));
+    public static TheoryData<string> Names => [.. _cases.Select(_ => _.Name)];
 
     void Because()
     {
