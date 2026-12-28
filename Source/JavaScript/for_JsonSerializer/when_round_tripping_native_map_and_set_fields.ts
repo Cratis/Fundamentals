@@ -35,6 +35,9 @@ class Model {
     @field(Set, { genericArguments: [Shape], derivatives: [Circle] })
     shapes!: Set<Shape>;
 
+    @field(Map, { genericArguments: [String, Array] })
+    lists!: Map<string, number[]>;
+
     @field(Map)
     untypedMap!: Map<string, unknown>;
 
@@ -63,6 +66,7 @@ describe('when round tripping native map and set fields', () => {
     model.byConcept = new Map([[new Identifier('a'), 'b']]);
     model.guids = new Set([guid]);
     model.shapes = new Set([circle]);
+    model.lists = new Map([['a', [1, 2]]]);
     model.untypedMap = new Map([['a', 1]]);
     model.untypedSet = new Set([1, 'a']);
     model.tags = new Tags(['a']);
@@ -88,6 +92,7 @@ describe('when round tripping native map and set fields', () => {
         element.should.be.instanceof(Circle);
         (element as Circle).radius.should.equal(3);
     });
+    it('should read arrays as map values', () => [...read.lists].should.deep.equal([['a', [1, 2]]]));
     it('should keep the entries of a map without declared types', () => [...read.untypedMap].should.deep.equal([['a', 1]]));
     it('should keep the elements of a set without a declared type', () => [...read.untypedSet].should.deep.equal([1, 'a']));
     it('should read a type deriving from a set', () => {

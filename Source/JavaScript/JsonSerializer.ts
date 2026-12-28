@@ -325,13 +325,18 @@ const deserializeValueMapFromField = (field: Field, value: any): ValueMap<any, a
 const isTypeOrDerivedFrom = (type: Constructor, base: Constructor): boolean =>
     type === base || type.prototype instanceof base;
 
+// A type deriving from Map or Set that declares fields or a derived type identifier has always been written
+// and read as an object with those, and stored payloads hold that shape.
+const hasObjectShape = (type: Constructor): boolean =>
+    Fields.getFieldsForType(type).length > 0 || !!DerivedType.get(type);
+
 /**
- * Checks whether a type is a native Map or Set, or derives from one.
+ * Checks whether a type is a native Map or Set, or derives from one without declaring fields of its own.
  * @param {Constructor} type The type to check.
  * @returns {boolean} True when the entries of the type are its data, rather than its properties.
  */
 const isNativeCollection = (type: Constructor): boolean =>
-    isTypeOrDerivedFrom(type, Map as Constructor) || isTypeOrDerivedFrom(type, Set as Constructor);
+    (isTypeOrDerivedFrom(type, Map as Constructor) || isTypeOrDerivedFrom(type, Set as Constructor)) && !hasObjectShape(type);
 
 const isEmptyObject = (value: any): boolean =>
     typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
@@ -385,8 +390,16 @@ const serializeNativeMapKey = (key: any): string => {
         throw new Error(`A Map with the key '${String(key)}' cannot be written as JSON, because the key has no text form.`);
     }
 
-    return serializeMapKey(key);
+    const text: string | undefined = serializeMapKey(key);
+    if (text === undefined) {
+        throw new Error('A Map cannot be written as JSON, because the converter for the type of one of its keys returned nothing.');
+    }
+
+    return text;
 };
+
+const convertNativeCollection = (collection: Map<any, any> | Set<any>): any =>
+    collection instanceof Map ? convertNativeMap(collection) : [...collection].map(convertPropertyValue);
 
 const convertNativeMap = (map: Map<any, any>): any => {
     const converted = new Map<string, any>();
@@ -431,12 +444,14 @@ const convertTypesOnInstance = (instance: any) => {
     }
 
     // The entries of a native Map or Set are not properties, so the property loop below would write {}.
-    if (instance instanceof Map) {
-        return convertNativeMap(instance);
-    }
+    if (instance instanceof Map || instance instanceof Set) {
+        if (isNativeCollection(instance.constructor as Constructor)) {
+            return convertNativeCollection(instance);
+        }
 
-    if (instance instanceof Set) {
-        return [...instance].map(convertPropertyValue);
+        if (instance.size > 0) {
+            throw new Error(`The entries of a '${instance.constructor.name}' cannot be written as JSON, because the type declares fields or a derived type identifier and is written as an object with those.`);
+        }
     }
 
     const properties = Object.getOwnPropertyNames(instance);
@@ -551,6 +566,11 @@ export class JsonSerializer {
 
         if (converterFor(targetType) || isConceptAs(targetType)) {
             return deserializeValueFromType(targetType, instance);
+        }
+
+        // Without a declared element type there is nothing to convert the elements to.
+        if ((targetType as Constructor) === Array && Array.isArray(instance)) {
+            return instance as TResult;
         }
 
         if (isNativeCollection(targetType as Constructor)) {

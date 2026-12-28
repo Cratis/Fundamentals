@@ -190,7 +190,9 @@ console.log(read.zones.has('north')); // true
 - `Map.get()` finds object keys by reference, so a `Guid` you create yourself does not match a key that was read. Use [ValueMap](../value_map.md) when you need to look up such keys.
 - Without `genericArguments`, map keys stay text, and values and set elements stay as `JSON.parse()` returns them.
 - An omitted `Map` or `Set` field keeps its constructor default. It does not become an empty collection, as an omitted array does.
-- For a class that derives from `Map` or `Set`, only the entries are written, not its other properties.
+- An `undefined` map value is left out, and an `undefined` set element becomes `null`, as in a plain object and an array.
+- A class that derives from `Map` or `Set` is written by its entries only. If it declares `@field` or `@derivedType`, it is written as an object with its properties instead, and serialization throws if it has entries.
+- A [custom converter](#custom-converters) registered for `Map` or `Set` replaces this behavior.
 
 ## Integration with Derived Types
 
