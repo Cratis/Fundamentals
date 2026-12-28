@@ -186,6 +186,7 @@ console.log(read.zones.has('north')); // true
 ```
 
 - Keys are written and read as [ValueMap keys](./value_map.md) are.
+- A `Map` must not use `_derivedTypeId` as a key. The name is reserved for the [type identifier](../../derived_types_integration.md), and the entries can be lost when the map is read back.
 - Serialization throws when a key is `null`, `undefined`, a symbol or a function, and when two keys have the same text, such as `1` and `'1'`. A JSON object could not hold both entries.
 - `Map.get()` finds object keys by reference, so a `Guid` you create yourself does not match a key that was read. Use [ValueMap](../value_map.md) when you need to look up such keys.
 - Without `genericArguments`, map keys stay text, and values and set elements stay as `JSON.parse()` returns them.
