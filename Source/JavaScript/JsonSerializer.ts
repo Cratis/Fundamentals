@@ -183,11 +183,13 @@ const deserializeValueFromField = (field: Field, value: any) => {
         return primitiveSerializers.get(field.type)!(value);
     }
 
-    if (isNativeCollection(field.type)) {
+    // A derived type of Map or Set is written as an object, so it is resolved before the entries are read.
+    const type = resolveFieldType(field, value);
+    if (isNativeCollection(type)) {
         return deserializeNativeCollection(field, value);
     }
     
-    return JsonSerializer.deserialize(resolveFieldType(field, value), JSON.stringify(value));
+    return JsonSerializer.deserialize(type, JSON.stringify(value));
 };
 
 const elementFieldFor = (field: Field, elementType: Constructor): Field =>
@@ -569,7 +571,7 @@ export class JsonSerializer {
         }
 
         // Without a declared element type there is nothing to convert the elements to.
-        if ((targetType as Constructor) === Array && Array.isArray(instance)) {
+        if ((targetType as Constructor) === Array && fields.length === 0 && Array.isArray(instance)) {
             return instance as TResult;
         }
 
