@@ -158,6 +158,40 @@ For a concept whose underlying value needs conversion, declare its runtime type 
 
 Use the [field decorator guide](./field_decorator.md) to configure generic arguments, runtime metadata, and compiler decorator modes.
 
+### Native Map and Set
+
+A native `Map` is written as a JSON object and a `Set` as a JSON array, wherever the serializer reaches one: on a member, in an array, or inside another map or set. To read them back with typed keys and values, declare the types on the field:
+
+```typescript
+import { field, Guid, JsonSerializer } from '@cratis/fundamentals';
+
+class Warehouse {
+    @field(Map, { genericArguments: [Guid, Number] })
+    stock!: Map<Guid, number>;
+
+    @field(Set, { genericArguments: [String] })
+    zones!: Set<string>;
+}
+
+const warehouse = new Warehouse();
+warehouse.stock = new Map([[Guid.parse('550e8400-e29b-41d4-a716-446655440000'), 12]]);
+warehouse.zones = new Set(['north', 'south']);
+
+const json = JsonSerializer.serialize(warehouse);
+console.log(json);
+// {"stock":{"550e8400-e29b-41d4-a716-446655440000":12},"zones":["north","south"]}
+
+const read = JsonSerializer.deserialize(Warehouse, json);
+console.log(read.zones.has('north')); // true
+```
+
+- Keys are written and read as [ValueMap keys](./value_map.md) are.
+- Serialization throws when a key is `null`, `undefined`, a symbol or a function, and when two keys have the same text, such as `1` and `'1'`. A JSON object could not hold both entries.
+- `Map.get()` finds object keys by reference, so a `Guid` you create yourself does not match a key that was read. Use [ValueMap](../value_map.md) when you need to look up such keys.
+- Without `genericArguments`, map keys stay text, and values and set elements stay as `JSON.parse()` returns them.
+- An omitted `Map` or `Set` field keeps its constructor default. It does not become an empty collection, as an omitted array does.
+- For a class that derives from `Map` or `Set`, only the entries are written, not its other properties.
+
 ## Integration with Derived Types
 
 When a field can hold several implementations, follow the [derived types guide](./derived_types.md) to give each class an identifier and make its constructor available to the field reader. A TypeScript interface alone cannot supply that runtime information.

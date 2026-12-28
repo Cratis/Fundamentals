@@ -182,9 +182,16 @@ const deserializeValueFromField = (field: Field, value: any) => {
     if (primitiveSerializers.has(field.type)) {
         return primitiveSerializers.get(field.type)!(value);
     }
+
+    if (isNativeCollection(field.type)) {
+        return deserializeNativeCollection(field, value);
+    }
     
     return JsonSerializer.deserialize(resolveFieldType(field, value), JSON.stringify(value));
 };
+
+const elementFieldFor = (field: Field, elementType: Constructor): Field =>
+    new Field(field.name, elementType, false, field.derivatives, []);
 
 const resolveFieldType = (field: Field, value: any): Constructor => {
     const derivedTypeId = value[JsonSerializer.DerivedTypeIdProperty];
@@ -315,6 +322,87 @@ const deserializeValueMapFromField = (field: Field, value: any): ValueMap<any, a
     return valueMap;
 };
 
+const isTypeOrDerivedFrom = (type: Constructor, base: Constructor): boolean =>
+    type === base || type.prototype instanceof base;
+
+/**
+ * Checks whether a type is a native Map or Set, or derives from one.
+ * @param {Constructor} type The type to check.
+ * @returns {boolean} True when the entries of the type are its data, rather than its properties.
+ */
+const isNativeCollection = (type: Constructor): boolean =>
+    isTypeOrDerivedFrom(type, Map as Constructor) || isTypeOrDerivedFrom(type, Set as Constructor);
+
+const isEmptyObject = (value: any): boolean =>
+    typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
+
+const deserializeNativeCollection = (field: Field, value: any): any =>
+    isTypeOrDerivedFrom(field.type, Map as Constructor)
+        ? deserializeNativeMap(field, value)
+        : deserializeNativeSet(field, value);
+
+const deserializeNativeMap = (field: Field, value: any): Map<any, any> => {
+    if (typeof value !== 'object' || Array.isArray(value)) {
+        throw new Error(`The Map '${field.name}' can only be read from a JSON object.`);
+    }
+
+    const [keyType, valueType] = field.genericArguments;
+    const valueField = valueType && elementFieldFor(field, valueType);
+    const map = new field.type() as Map<any, any>;
+    for (const [key, mapValue] of Object.entries(value)) {
+        // Without a declared type there is nothing to convert to, so the key stays the text it was written as.
+        map.set(
+            keyType ? deserializeMapKey(keyType, key) : key,
+            valueField ? deserializeValueFromField(valueField, mapValue) : mapValue);
+    }
+
+    return map;
+};
+
+const deserializeNativeSet = (field: Field, value: any): Set<any> => {
+    const set = new field.type() as Set<any>;
+
+    // Earlier versions wrote every Set as an empty object, so stored payloads can still hold one.
+    if (isEmptyObject(value)) {
+        return set;
+    }
+
+    if (!Array.isArray(value)) {
+        throw new Error(`The Set '${field.name}' can only be read from a JSON array.`);
+    }
+
+    const elementType = field.genericArguments[0];
+    const elementField = elementType && elementFieldFor(field, elementType);
+    for (const element of value) {
+        set.add(elementField ? deserializeValueFromField(elementField, element) : element);
+    }
+
+    return set;
+};
+
+const serializeNativeMapKey = (key: any): string => {
+    if (key === undefined || key === null || typeof key === 'symbol' || typeof key === 'function') {
+        throw new Error(`A Map with the key '${String(key)}' cannot be written as JSON, because the key has no text form.`);
+    }
+
+    return serializeMapKey(key);
+};
+
+const convertNativeMap = (map: Map<any, any>): any => {
+    const converted = new Map<string, any>();
+    for (const [key, value] of map) {
+        const text = serializeNativeMapKey(key);
+        // Keys that differ in the Map can share a text, such as 1 and '1'. A JSON object holds one of them,
+        // so writing on would lose the other without a sound.
+        if (converted.has(text)) {
+            throw new Error(`A Map with more than one key written as '${text}' cannot be written as JSON, because only one of the entries would be kept.`);
+        }
+        converted.set(text, convertPropertyValue(value));
+    }
+
+    return Object.fromEntries(converted);
+};
+
 const convertTypesOnInstance = (instance: any) => {
     if (instance === null || instance === undefined) return instance;
 
@@ -334,6 +422,21 @@ const convertTypesOnInstance = (instance: any) => {
     // Check primitive converters
     if (primitiveConverters.has(instance.constructor)) {
         return primitiveConverters.get(instance.constructor)!(instance);
+    }
+
+    // Only an array that is a property value is mapped before it gets here. One at the root, in another
+    // array or in a ValueMap would otherwise be written as an object with its indexes and its length.
+    if (Array.isArray(instance)) {
+        return instance.map(convertTypesOnInstance);
+    }
+
+    // The entries of a native Map or Set are not properties, so the property loop below would write {}.
+    if (instance instanceof Map) {
+        return convertNativeMap(instance);
+    }
+
+    if (instance instanceof Set) {
+        return [...instance].map(convertPropertyValue);
     }
 
     const properties = Object.getOwnPropertyNames(instance);
@@ -363,7 +466,7 @@ const convertPropertyValue = (value: any): any => {
     }
 
     if (Array.isArray(value)) {
-        return value.map(_ => convertTypesOnInstance(_));
+        return value.map(convertTypesOnInstance);
     }
 
     return serializeValueForType(value.__proto__.constructor, value);
@@ -450,6 +553,10 @@ export class JsonSerializer {
             return deserializeValueFromType(targetType, instance);
         }
 
+        if (isNativeCollection(targetType as Constructor)) {
+            return deserializeNativeCollection(new Field(targetType.name, targetType as Constructor, false, [], []), instance);
+        }
+
         const deserialized = new targetType();
         for (const field of fields) {
             let value = instance[field.name];
@@ -457,7 +564,7 @@ export class JsonSerializer {
                 if (field.type === Array) {
                     const elementType = field.genericArguments[0];
                     if (elementType) {
-                        const elementField = new Field(field.name, elementType, false, field.derivatives, []);
+                        const elementField = elementFieldFor(field, elementType);
                         value = value.map(_ => deserializeValueFromField(elementField, _));
                     }
                 } else if (field.enumerable) {
