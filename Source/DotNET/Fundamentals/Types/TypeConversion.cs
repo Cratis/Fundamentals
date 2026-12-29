@@ -20,16 +20,17 @@ public static class TypeConversion
     static readonly object _noConversion = new();
     static readonly MethodInfo _getValueMethod = typeof(JsonValue).GetMethod(nameof(JsonValue.GetValue))!;
 
-    static readonly (Func<Type, bool> Matches, Func<Type, object, Type, object> Convert)[] _knownConversions =
+    // Convert returns _noConversion when the value cannot be read as the type. Fallback is what the public Convert method then uses.
+    static readonly (Func<Type, bool> Matches, Func<object, Type, object> Convert, Func<object, object> Fallback)[] _knownConversions =
     [
-        (_ => _.IsGuid(), (_, value, valueType) => ConvertToGuid(value, valueType)),
-        (_ => _.IsString(), (_, value, _) => value ?? string.Empty),
-        (_ => _.IsDate(), (_, value, _) => ConvertToDateTime(value)),
-        (_ => _.IsDateOnly(), (_, value, _) => ConvertParsed<DateOnly>(value, (s, out r) => DateOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r))),
-        (_ => _.IsTimeOnly(), (_, value, _) => ConvertParsed<TimeOnly>(value, (s, out r) => TimeOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r))),
-        (_ => _.IsDateTimeOffset(), (_, value, _) => ConvertParsed<DateTimeOffset>(value, (s, out r) => DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r))),
-        (_ => _.IsTimeSpan(), (_, value, _) => ConvertParsed<TimeSpan>(value, (s, out r) => TimeSpan.TryParse(s, CultureInfo.InvariantCulture, out r))),
-        (_ => _ == typeof(byte[]), (_, value, _) => ConvertToByteArray(value)),
+        (_ => _.IsGuid(), ConvertToGuid, _ => Guid.Empty),
+        (_ => _.IsString(), (value, _) => value, _ => _noConversion),
+        (_ => _.IsDate(), (value, _) => ConvertToDateTime(value), value => value is string ? _noConversion : default(DateTime)),
+        (_ => _.IsDateOnly(), (value, _) => ConvertParsed<DateOnly>(value, (s, out r) => DateOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r)), _ => default(DateOnly)),
+        (_ => _.IsTimeOnly(), (value, _) => ConvertParsed<TimeOnly>(value, (s, out r) => TimeOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r)), _ => default(TimeOnly)),
+        (_ => _.IsDateTimeOffset(), (value, _) => ConvertParsed<DateTimeOffset>(value, (s, out r) => DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out r)), _ => default(DateTimeOffset)),
+        (_ => _.IsTimeSpan(), (value, _) => ConvertParsed<TimeSpan>(value, (s, out r) => TimeSpan.TryParse(s, CultureInfo.InvariantCulture, out r)), _ => default(TimeSpan)),
+        (_ => _ == typeof(byte[]), (value, _) => ConvertToByteArray(value), _ => Array.Empty<byte>()),
     ];
 
     delegate bool TryParser<T>(string? text, out T result);
@@ -40,6 +41,10 @@ public static class TypeConversion
     /// <param name="type">Type to convert to.</param>
     /// <param name="value">Input value.</param>
     /// <returns>Converted instance.</returns>
+    /// <remarks>
+    /// Text that cannot be read as a <see cref="DateOnly"/>, <see cref="TimeOnly"/>, <see cref="DateTimeOffset"/> or <see cref="TimeSpan"/>
+    /// gives the default value of that type. Use <see cref="TryConvert"/> to tell a failed conversion from a real value.
+    /// </remarks>
     [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
     [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
     public static object Convert([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type, object value)
@@ -49,15 +54,93 @@ public static class TypeConversion
             return value!;
         }
 
+        if (TryConvertDirectly(type, ref value, out var converted))
+        {
+            return converted;
+        }
+
+        converted = ConvertToKnownType(type, value);
+        if (ReferenceEquals(converted, _noConversion))
+        {
+            converted = GetFallback(type, value);
+        }
+
+        return CoerceToType(type, converted);
+    }
+
+    /// <summary>
+    /// Try to convert a value to a specified type.
+    /// </summary>
+    /// <param name="type">Type to convert to. For a nullable value type, the value is converted to the underlying type.</param>
+    /// <param name="value">Input value.</param>
+    /// <param name="result">Converted instance, or null when the value could not be converted.</param>
+    /// <returns>True if the value was converted, false if not.</returns>
+    /// <remarks>
+    /// Unlike <see cref="Convert"/>, this never gives a default value in place of a value that cannot be converted.
+    /// A null value is converted to null when the type accepts null.
+    /// </remarks>
+    [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
+    [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
+    public static bool TryConvert([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type, object? value, out object? result)
+    {
+        result = null;
+        var underlyingType = Nullable.GetUnderlyingType(type);
+
+        if (value?.IsConcept() == true)
+        {
+            value = value.GetConceptValue();
+        }
+
+        if (value is null or JsonElement { ValueKind: JsonValueKind.Null })
+        {
+            return !type.IsValueType || underlyingType is not null;
+        }
+
+        try
+        {
+            return TryConvertValue(underlyingType ?? type, value, out result);
+        }
+        catch (Exception exception) when (exception is FormatException or InvalidCastException or OverflowException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
+    [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
+    static bool TryConvertValue([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type, object value, out object? result)
+    {
+        if (TryConvertDirectly(type, ref value, out var converted))
+        {
+            result = converted;
+            return true;
+        }
+
+        converted = ConvertToKnownType(type, value);
+        if (ReferenceEquals(converted, _noConversion))
+        {
+            result = null;
+            return false;
+        }
+
+        result = CoerceToType(type, converted);
+        return true;
+    }
+
+    [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
+    [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
+    static bool TryConvertDirectly(Type type, ref object value, out object result)
+    {
         // Fast path: already the requested type and not something that needs unwrapping.
         if (IsAlreadyRequestedType(value.GetType(), type))
         {
-            return value;
+            result = value;
+            return true;
         }
 
-        if (TryConvertJson(ref value, type, out var jsonResult))
+        if (TryConvertJson(ref value, type, out result))
         {
-            return jsonResult;
+            return true;
         }
 
         if (value.IsConcept())
@@ -65,13 +148,8 @@ public static class TypeConversion
             value = value.GetConceptValue();
         }
 
-        var valueType = value.GetType();
-        if (valueType == type)
-        {
-            return value;
-        }
-
-        return CoerceToType(type, ConvertToKnownType(type, value, valueType));
+        result = value;
+        return value.GetType() == type;
     }
 
     static object CoerceToType(Type type, object? val)
@@ -148,31 +226,44 @@ public static class TypeConversion
         }
     }
 
-    static object ConvertToKnownType([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type, object value, Type valueType)
+    static object ConvertToKnownType(Type type, object value)
     {
-        foreach (var (matches, convert) in _knownConversions)
+        foreach (var (matches, convert, _) in _knownConversions)
         {
             if (matches(type))
             {
-                return convert(type, value, valueType);
+                return convert(value, value.GetType());
             }
         }
 
-        return type.IsAPrimitiveType() ? value ?? Activator.CreateInstance(type)! : _noConversion;
+        return type.IsAPrimitiveType() ? value : _noConversion;
+    }
+
+    static object GetFallback(Type type, object value)
+    {
+        foreach (var (matches, _, fallback) in _knownConversions)
+        {
+            if (matches(type))
+            {
+                return fallback(value);
+            }
+        }
+
+        return _noConversion;
     }
 
     static object ConvertToGuid(object value, Type valueType)
     {
         if (valueType.IsGuid()) return value;
         if (valueType.IsString()) return Guid.Parse(value.ToString()!);
-        return valueType == typeof(byte[]) ? new Guid((value as byte[])!) : Guid.Empty;
+        return valueType == typeof(byte[]) ? new Guid((value as byte[])!) : _noConversion;
     }
 
     static object ConvertToDateTime(object value) => value switch
     {
         DateTime => value,
         string text => ParseDateTime(text),
-        _ => default(DateTime)
+        _ => _noConversion
     };
 
     static object ParseDateTime(string text)
@@ -194,15 +285,15 @@ public static class TypeConversion
         where T : struct
     {
         if (value is T) return value;
-        return tryParse(value.ToString(), out var parsed) ? parsed : default;
+        return tryParse(value.ToString(), out var parsed) ? parsed : _noConversion;
     }
 
-    static byte[] ConvertToByteArray(object value) => value switch
+    static object ConvertToByteArray(object value) => value switch
     {
         byte[] bytes => bytes,
         string base64 => System.Convert.FromBase64String(base64),
-        IEnumerable<object> boxedBytes => [.. boxedBytes.Select(System.Convert.ToByte)],
-        _ => []
+        IEnumerable<object> boxedBytes => (byte[])[.. boxedBytes.Select(System.Convert.ToByte)],
+        _ => _noConversion
     };
 
     static bool IsGuidFromString(Type genericArgumentType, object value)
