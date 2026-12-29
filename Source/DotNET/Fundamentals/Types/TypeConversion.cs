@@ -90,7 +90,7 @@ public static class TypeConversion
         var underlyingType = Nullable.GetUnderlyingType(type);
         var targetType = underlyingType ?? type;
 
-        while (value is not null && value.GetType() != targetType && value.IsConcept())
+        if (value is not null && value.GetType() != targetType && value.IsConcept())
         {
             value = value.GetConceptValue();
         }
@@ -122,8 +122,8 @@ public static class TypeConversion
     {
         result = null;
 
-        // The JSON converter for concepts uses Convert, which can give a default value. Check the value itself first.
-        if (value is JsonElement && type.IsConcept() && !TryConvert(type.GetConceptValueType(), value, out _))
+        // The JSON converter for concepts uses Convert, which can give a default value. Check the value it reads first.
+        if (value is JsonElement jsonElement && type.IsConcept() && !CanConvertForConcept(jsonElement, type.GetConceptValueType()))
         {
             return false;
         }
@@ -142,6 +142,21 @@ public static class TypeConversion
 
         result = CoerceToType(type, converted);
         return true;
+    }
+
+    [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
+    [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
+    static bool CanConvertForConcept(JsonElement jsonElement, Type conceptValueType)
+    {
+        // The same input that the JSON converter gives to Convert. Null means that the converter reads the value type itself and refuses what does not fit.
+        object? input = jsonElement.ValueKind switch
+        {
+            JsonValueKind.String when !conceptValueType.IsEnum => jsonElement.GetString(),
+            JsonValueKind.True or JsonValueKind.False => jsonElement.GetBoolean(),
+            _ => null
+        };
+
+        return input is null || TryConvert(conceptValueType, input, out _);
     }
 
     [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
