@@ -20,7 +20,9 @@ public static class TypeConversion
     static readonly object _noConversion = new();
     static readonly MethodInfo _getValueMethod = typeof(JsonValue).GetMethod(nameof(JsonValue.GetValue))!;
 
-    // Convert returns _noConversion when the value cannot be read as the type. Fallback is what the public Convert method then uses.
+    /// <summary>
+    /// The known conversions. Convert returns <see cref="_noConversion"/> when the value cannot be read as the type; Fallback is what the public Convert method then uses.
+    /// </summary>
     static readonly (Func<Type, bool> Matches, Func<object, Type, object> Convert, Func<object, object> Fallback)[] _knownConversions =
     [
         (_ => _.IsGuid(), ConvertToGuid, _ => Guid.Empty),
