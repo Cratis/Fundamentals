@@ -78,17 +78,19 @@ public static class TypeConversion
     /// <param name="result">Converted instance, or null when the value could not be converted.</param>
     /// <returns>True if the value was converted, false if not.</returns>
     /// <remarks>
-    /// Unlike <see cref="Convert"/>, this never gives a default value in place of a value that cannot be converted.
+    /// Unlike <see cref="Convert"/>, this does not give a default value in place of a value that cannot be converted.
+    /// For a JSON object or array, this covers the value as a whole; its members are read by the JSON converters.
     /// A null value is converted to null when the type accepts null.
     /// </remarks>
     [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
     [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
-    public static bool TryConvert([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type, object? value, out object? result)
+    public static bool TryConvert(Type type, object? value, out object? result)
     {
         result = null;
         var underlyingType = Nullable.GetUnderlyingType(type);
+        var targetType = underlyingType ?? type;
 
-        if (value?.IsConcept() == true)
+        while (value is not null && value.GetType() != targetType && value.IsConcept())
         {
             value = value.GetConceptValue();
         }
@@ -98,9 +100,15 @@ public static class TypeConversion
             return !type.IsValueType || underlyingType is not null;
         }
 
+        if (value.GetType() == targetType)
+        {
+            result = value;
+            return true;
+        }
+
         try
         {
-            return TryConvertValue(underlyingType ?? type, value, out result);
+            return TryConvertValue(targetType, value, out result);
         }
         catch (Exception exception) when (exception is FormatException or InvalidCastException or OverflowException or ArgumentException)
         {
@@ -110,8 +118,16 @@ public static class TypeConversion
 
     [RequiresUnreferencedCode("Deserializes JSON elements to the target type; the type's members may be trimmed.")]
     [RequiresDynamicCode("Uses MakeGenericMethod to invoke JsonValue.GetValue<T> at runtime.")]
-    static bool TryConvertValue([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type, object value, out object? result)
+    static bool TryConvertValue(Type type, object value, out object? result)
     {
+        result = null;
+
+        // The JSON converter for concepts uses Convert, which can give a default value. Check the value itself first.
+        if (value is JsonElement && type.IsConcept() && !TryConvert(type.GetConceptValueType(), value, out _))
+        {
+            return false;
+        }
+
         if (TryConvertDirectly(type, ref value, out var converted))
         {
             result = converted;
@@ -121,7 +137,6 @@ public static class TypeConversion
         converted = ConvertToKnownType(type, value);
         if (ReferenceEquals(converted, _noConversion))
         {
-            result = null;
             return false;
         }
 

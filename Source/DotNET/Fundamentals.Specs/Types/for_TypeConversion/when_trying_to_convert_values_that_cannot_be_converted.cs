@@ -8,47 +8,48 @@ namespace Cratis.Types.for_TypeConversion;
 
 public class when_trying_to_convert_values_that_cannot_be_converted : Specification
 {
-    static readonly object _anything = new();
+    const string Text = "not a value!";
 
-    [Theory]
-    [InlineData(typeof(DateOnly))]
-    [InlineData(typeof(TimeOnly))]
-    [InlineData(typeof(DateTime))]
-    [InlineData(typeof(DateTimeOffset))]
-    [InlineData(typeof(TimeSpan))]
-    [InlineData(typeof(Guid))]
-    [InlineData(typeof(int))]
-    [InlineData(typeof(byte[]))]
-    [InlineData(typeof(Version))]
-    [InlineData(typeof(DateOnly?))]
-    public void should_report_failure_for_text(Type type) => ShouldFail(type, "not a value!");
+    static readonly Type[] _formattedTypes = [typeof(DateOnly), typeof(TimeOnly), typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan), typeof(Guid)];
 
-    [Theory]
-    [InlineData(typeof(DateOnly))]
-    [InlineData(typeof(TimeOnly))]
-    [InlineData(typeof(DateTime))]
-    [InlineData(typeof(DateTimeOffset))]
-    [InlineData(typeof(TimeSpan))]
-    [InlineData(typeof(Guid))]
-    public void should_report_failure_for_json_text(Type type)
+    readonly List<object?> _results = [];
+    Type[] _convertedFromText;
+    Type[] _convertedFromJsonElement;
+    Type[] _convertedFromJsonValue;
+    Type[] _convertedFromUnsupportedValue;
+    bool _numberOutsideRange;
+    bool _bytesOfWrongLength;
+    bool _sequenceThatIsNotBytes;
+    bool _nullForTypeThatDoesNotAcceptNull;
+
+    void Because()
     {
-        ShouldFail(type, JsonSerializer.SerializeToElement("not a value!"));
-        ShouldFail(type, JsonValue.Create("not a value!"));
+        _convertedFromText = Converted([.. _formattedTypes, typeof(int), typeof(byte[]), typeof(DayOfWeek), typeof(Version), typeof(DateOnly?)], Text);
+        _convertedFromJsonElement = Converted([.. _formattedTypes, typeof(DueDate)], JsonSerializer.SerializeToElement(Text));
+        _convertedFromJsonValue = Converted(_formattedTypes, JsonValue.Create(Text));
+        _convertedFromUnsupportedValue = Converted([typeof(DateTime), typeof(Guid), typeof(byte[])], new object());
+        _numberOutsideRange = TryConvert(typeof(byte), 1000);
+        _bytesOfWrongLength = TryConvert(typeof(Guid), new byte[] { 1, 2, 3 });
+        _sequenceThatIsNotBytes = TryConvert(typeof(byte[]), new object[] { 1, Text });
+        _nullForTypeThatDoesNotAcceptNull = TryConvert(typeof(DateOnly), null);
     }
 
-    [Theory]
-    [InlineData(typeof(DateTime))]
-    [InlineData(typeof(Guid))]
-    [InlineData(typeof(byte[]))]
-    public void should_report_failure_for_an_unsupported_value(Type type) => ShouldFail(type, _anything);
+    [Fact] void should_not_convert_text() => _convertedFromText.ShouldBeEmpty();
+    [Fact] void should_not_convert_a_json_element() => _convertedFromJsonElement.ShouldBeEmpty();
+    [Fact] void should_not_convert_a_json_value() => _convertedFromJsonValue.ShouldBeEmpty();
+    [Fact] void should_not_convert_an_unsupported_value() => _convertedFromUnsupportedValue.ShouldBeEmpty();
+    [Fact] void should_not_convert_a_number_outside_the_range_of_the_type() => _numberOutsideRange.ShouldBeFalse();
+    [Fact] void should_not_convert_bytes_of_the_wrong_length_to_a_guid() => _bytesOfWrongLength.ShouldBeFalse();
+    [Fact] void should_not_convert_a_sequence_that_does_not_hold_bytes() => _sequenceThatIsNotBytes.ShouldBeFalse();
+    [Fact] void should_not_convert_null_when_the_type_does_not_accept_null() => _nullForTypeThatDoesNotAcceptNull.ShouldBeFalse();
+    [Fact] void should_give_no_results() => _results.Where(_ => _ is not null).ShouldBeEmpty();
 
-    [Fact] void should_report_failure_for_a_number_outside_the_range_of_the_type() => ShouldFail(typeof(byte), 1000);
-    [Fact] void should_report_failure_for_bytes_of_the_wrong_length_for_a_guid() => ShouldFail(typeof(Guid), new byte[] { 1, 2, 3 });
-    [Fact] void should_report_failure_for_null_when_the_type_does_not_accept_null() => ShouldFail(typeof(DateOnly), null);
+    Type[] Converted(Type[] types, object? value) => [.. types.Where(type => TryConvert(type, value))];
 
-    static void ShouldFail(Type type, object? value)
+    bool TryConvert(Type type, object? value)
     {
-        TypeConversion.TryConvert(type, value, out var result).ShouldBeFalse();
-        result.ShouldBeNull();
+        var converted = TypeConversion.TryConvert(type, value, out var result);
+        _results.Add(result);
+        return converted;
     }
 }

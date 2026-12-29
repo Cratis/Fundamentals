@@ -26,6 +26,9 @@ public class when_converting_text_and_other_values_to_date_time_and_guid_types :
     [Fact] void should_convert_unparsable_to_default_date_only() =>
         ((DateOnly)TypeConversion.Convert(typeof(DateOnly), "nope")).ShouldEqual(default);
 
+    [Fact] void should_convert_a_number_to_default_date_only() =>
+        ((DateOnly)TypeConversion.Convert(typeof(DateOnly), 0)).ShouldEqual(default);
+
     [Fact] void should_convert_string_to_time_only() =>
         ((TimeOnly)TypeConversion.Convert(typeof(TimeOnly), "07:08:09")).ShouldEqual(new TimeOnly(7, 8, 9));
 
