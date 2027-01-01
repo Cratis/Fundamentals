@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 import { Constructor } from '../Constructor';
+import { setDataProperty } from '../setDataProperty';
 import { ValueMap } from '../ValueMap';
 import { JsonConverter } from './JsonConverter';
 
@@ -50,7 +51,7 @@ export class ValueMapJsonConverter extends JsonConverter<ValueMap<any, any>> {
 
         const converted: any = {};
         for (const [key, mapValue] of value.entries()) {
-            converted[ValueMapJsonConverter.serializeMapKey(key)] = ValueMapJsonConverter.convertTypesOnInstance(mapValue);
+            setDataProperty(converted, ValueMapJsonConverter.serializeMapKey(key), ValueMapJsonConverter.convertTypesOnInstance(mapValue));
         }
         return converted;
     }
